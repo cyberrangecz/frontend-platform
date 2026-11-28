@@ -26,6 +26,13 @@ function undoButton(page: Page): Locator {
     return page.getByRole('button', { name: 'Undo', exact: true });
 }
 
+/** Clicks Undo as soon as it is visible; the snackbar closes itself after a few seconds, so the click does not wait for its opening animation to settle. */
+async function clickUndo(page: Page): Promise<void> {
+    const button = undoButton(page);
+    await expect(button).toBeVisible();
+    await button.click({ force: true });
+}
+
 function chipLine(frame: MarkdownEditorFrame, file: AttachmentFixture): Locator {
     return frame.rawContent.locator('.cm-line').filter({
         has: frame.page.locator('crczp-attachment-chip', { hasText: file.fileName }),
@@ -184,7 +191,7 @@ test.describe('linear-definition.attachments edits', () => {
             await removeRawChip(frame, other);
             await expect(frame.rawChips).toHaveCount(1);
             await expect(frame.rawChips.filter({ hasText: image.fileName })).toHaveCount(1);
-            await undoButton(page).click();
+            await clickUndo(page);
             await expect(frame.rawChips).toHaveCount(2);
             await expect(frame.rawChips.filter({ hasText: other.fileName })).toHaveCount(1);
             await expect(frame.rawContent).toContainText('Closing text');
@@ -279,7 +286,7 @@ test.describe('linear-definition.attachments edits', () => {
 
             await removePreviewCard(frame, 1);
             await expect(frame.cards).toHaveCount(2);
-            await undoButton(page).click();
+            await clickUndo(page);
             await expect(frame.cards).toHaveCount(3);
 
             await frame.rawTab.click();
