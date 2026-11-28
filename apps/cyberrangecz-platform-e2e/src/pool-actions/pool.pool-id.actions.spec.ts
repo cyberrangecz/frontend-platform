@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ApiClient } from '../support/api/api-client';
+import { awaitRamHeadroom } from '../support/cloud-usage';
 import { expect, test } from '../support/fixtures';
 import { AllocateDialog } from '../support/pages/pool/allocate-dialog';
 import { answerConfirmation, expectNoConfirmation, poolConfirmations } from '../support/pages/pool/pool-confirmation';
@@ -11,6 +12,7 @@ import {
     listSandboxes,
     poolExists,
     type PoolRecord,
+    removePool,
 } from '../support/pages/pool/pool-data';
 import { PoolDetailPage } from '../support/pages/pool/pool-detail-page';
 import { PoolOverviewPage } from '../support/pages/pool/pool-overview-page';
@@ -52,8 +54,12 @@ async function waitForUnitRemoval(sandbox: ApiClient, poolId: number, allocation
     });
 }
 
-/** Allocates the whole pool through the allocate dialog and fails naming the status when the allocation request is refused. */
-async function allocateThroughDialog(page: Page, detail: PoolDetailPage, poolId: number): Promise<void> {
+/**
+ * Allocates the whole pool through the allocate dialog once the cloud has the RAM for it, and fails
+ * naming the status when the allocation request is refused.
+ */
+async function allocateThroughDialog(page: Page, sandbox: ApiClient, detail: PoolDetailPage, poolId: number): Promise<void> {
+    await awaitRamHeadroom(sandbox, POOL_SIZE);
     const dialog = await AllocateDialog.openFrom(page, detail.allocateButton);
     await expect(dialog.sizeInput).toHaveValue(String(POOL_SIZE));
     const allocation = await dialog.allocate(poolId);
@@ -68,6 +74,13 @@ test.describe('pool.pool-id (sandbox actions on an own pool of 2)', () => {
     let detail: PoolDetailPage;
     let firstUnitId: number;
     let secondUnitId: number;
+
+    test.afterAll(async ({ apiAs }, testInfo) => {
+        if (pool) {
+            testInfo.setTimeout(BACKEND_WAIT_MILLISECONDS + 2 * 60_000);
+            await removePool(apiAs('sandboxOrganizer').sandbox, pool.id);
+        }
+    });
 
     test.beforeEach(async ({ page }) => {
         detail = new PoolDetailPage(page);
@@ -92,7 +105,7 @@ test.describe('pool.pool-id (sandbox actions on an own pool of 2)', () => {
         attemptLedger.recordPool(pool.id);
         await detail.open(pool.id);
         await expect(detail.allocateButton).toHaveText(/Allocate Sandboxes/);
-        await allocateThroughDialog(page, detail, pool.id);
+        await allocateThroughDialog(page, sandbox, detail, pool.id);
         await expect(detail.table.rows).toHaveCount(POOL_SIZE);
         [firstUnitId, secondUnitId] = await waitForBuiltPair(sandbox, pool.id);
         await expect(detail.rowOf(firstUnitId)).toContainText('build finished');
@@ -180,8 +193,9 @@ test.describe('pool.pool-id (sandbox actions on an own pool of 2)', () => {
         page,
         apiAs,
     }) => {
-        await allocateThroughDialog(page, detail, pool.id);
-        [firstUnitId, secondUnitId] = await waitForBuiltPair(apiAs('sandboxOrganizer').sandbox, pool.id);
+        const sandbox = apiAs('sandboxOrganizer').sandbox;
+        await allocateThroughDialog(page, sandbox, detail, pool.id);
+        [firstUnitId, secondUnitId] = await waitForBuiltPair(sandbox, pool.id);
         await expect(detail.rowOf(firstUnitId)).toContainText('build finished');
         await expect(detail.rowOf(secondUnitId)).toContainText('build finished');
     });

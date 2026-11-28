@@ -1,3 +1,4 @@
+import { awaitRamHeadroom } from '../support/cloud-usage';
 import { expect, test } from '../support/fixtures';
 import { checkpointCharts, ownRunChartShows } from '../support/pages/review/chart-expectations';
 import { expectedResultOf } from '../support/pages/review/expected-results';
@@ -5,7 +6,7 @@ import { describeTopology, type TopologyPayload } from '../support/pages/sandbox
 import { RunOverviewPage } from '../support/pages/run/run-overview-page';
 import { TraineeRunPage } from '../support/pages/run/trainee-run-page';
 import { AllocateDialog, waitForAllocationResponse } from '../support/pages/pool/allocate-dialog';
-import { type AllocationUnitRecord, keepOrRemoveAllocationUnit } from '../support/pages/pool/pool-data';
+import { type AllocationUnitRecord, keepOrRemoveAllocationUnit, readFailedStageLog } from '../support/pages/pool/pool-data';
 import { PoolDetailPage } from '../support/pages/pool/pool-detail-page';
 import { ATTACHMENTS } from '../support/scenario/attachment-fixtures';
 import {
@@ -16,7 +17,13 @@ import {
     SHARED_TRAINING_LEVELS,
 } from '../support/scenario/shared-training-loader';
 import { TRAINEE_PLAYS, WRONG_FLAG, WRONG_PASSKEY } from '../support/scenario/trainee-plays';
-import { findChainRecordOfPool, updateChainRecord, writeChainRecord } from '../support/shared-fixture';
+import {
+    clearChainFailure,
+    findChainRecordOfPool,
+    markChainFailed,
+    updateChainRecord,
+    writeChainRecord,
+} from '../support/shared-fixture';
 import { waitForNotification, waitForPageReady } from '../support/ui';
 
 const INCORRECT_ANSWER_LIMIT = 5;
@@ -27,6 +34,12 @@ test.describe.serial('sandbox chain to a finished training run', () => {
     let allocationUnitId: number;
     let trainingRunId: number;
 
+    test.afterEach(({ browserKey, shared }, testInfo) => {
+        if (testInfo.status !== testInfo.expectedStatus) {
+            markChainFailed(browserKey, shared.pool.id);
+        }
+    });
+
     test('allocates one sandbox in the shared pool through the allocate dialog', async ({
         openAs,
         apiAs,
@@ -34,13 +47,21 @@ test.describe.serial('sandbox chain to a finished training run', () => {
         browserKey,
         checkpoint,
     }) => {
+        clearChainFailure(browserKey);
+        const sandboxApi = apiAs('sandboxOrganizer').sandbox;
         const earlierAttempt = findChainRecordOfPool(browserKey, shared.pool.id);
         if (
             earlierAttempt &&
             (await keepOrRemoveAllocationUnit(
-                apiAs('sandboxOrganizer').sandbox,
+                sandboxApi,
                 shared.pool.id,
                 earlierAttempt.allocationUnitId,
+                async (failedUnit) => {
+                    await test.info().attach(`build log of allocation unit ${failedUnit.id}`, {
+                        body: await readFailedStageLog(sandboxApi, failedUnit),
+                        contentType: 'text/plain',
+                    });
+                },
             ))
         ) {
             allocationUnitId = earlierAttempt.allocationUnitId;
@@ -68,6 +89,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await expect(cancelledDialog.root).toBeHidden();
         }
 
+        await awaitRamHeadroom(sandboxApi);
         const allocationResponse = waitForAllocationResponse(page, shared.pool.id);
         const sendsCount = await offersCount();
         await allocateControl.click();
@@ -78,7 +100,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await dialog.allocateButton.click();
         }
         const response = await allocationResponse;
-        expect(response.status()).toBe(201);
+        expect(response.status(), `allocation answer: ${await response.text()}`).toBe(201);
         if (sendsCount) {
             expect(new URL(response.request().url()).searchParams.get('count')).toBe('1');
         }

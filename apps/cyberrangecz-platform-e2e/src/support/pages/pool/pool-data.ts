@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient } from '../../api/api-client';
 import type { SharedFixture } from '../../shared-fixture';
+import { STAGE_KINDS } from './log-view-page';
 
 /** A pool as the sandbox service answers it. */
 export interface PoolRecord {
@@ -221,14 +222,28 @@ async function waitUntilNoUnitLeft(
     }
 }
 
+/** The build log of the stage that failed in the unit's allocation, empty when no stage failed. */
+export async function readFailedStageLog(sandbox: ApiClient, unit: AllocationUnitRecord): Promise<string> {
+    const failedStage = STAGE_KINDS[unit.allocation_request.stages.indexOf('FAILED')];
+    if (failedStage === undefined) {
+        return '';
+    }
+    const outputs = await sandbox.get<{ content: string }>(
+        `/allocation-requests/${unit.allocation_request.id}/stages/${failedStage}/outputs`,
+    );
+    return outputs.content;
+}
+
 /**
  * Whether a chain's allocation unit can carry on: it still exists and its allocation did not
- * fail. A failed unit is removed, and awaited, so the pool slot is free for a fresh allocation.
+ * fail. A failed unit is handed to `beforeRemoval`, then removed and awaited, so the pool slot
+ * is free for a fresh allocation.
  */
 export async function keepOrRemoveAllocationUnit(
     sandbox: ApiClient,
     poolId: number,
     allocationUnitId: number,
+    beforeRemoval?: (failedUnit: AllocationUnitRecord) => Promise<void>,
 ): Promise<boolean> {
     const unit = await findAllocationUnit(sandbox, poolId, allocationUnitId);
     if (unit === undefined) {
@@ -237,6 +252,7 @@ export async function keepOrRemoveAllocationUnit(
     if (!unit.allocation_request.stages.includes('FAILED')) {
         return true;
     }
+    await beforeRemoval?.(unit);
     await requestAllocationUnitRemoval(sandbox, unit);
     await waitUntilNoUnitLeft(sandbox, poolId, async () =>
         (await listAllocationUnits(sandbox, poolId)).filter((candidate) => candidate.id === allocationUnitId),

@@ -17,6 +17,7 @@ export const statePaths = {
     storageState: (account: AccountKey, origin: Origin = 'application') =>
         resolve(STATE_DIRECTORY, 'storage', `${origin}-${account}.json`),
     chain: (browser: BrowserKey) => resolve(STATE_DIRECTORY, `chain-${browser}.json`),
+    chainFailure: (browser: BrowserKey) => resolve(STATE_DIRECTORY, `chain-failure-${browser}.json`),
     attemptLedger: (scope: string) => resolve(STATE_DIRECTORY, 'attempts', `${scope}.json`),
     cloudUsageBaseline: resolve(STATE_DIRECTORY, 'cloud-usage-baseline.json'),
 };
