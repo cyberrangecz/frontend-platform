@@ -1,7 +1,7 @@
 import { ApiError, type Api } from '../support/api/api-client';
 import { expect, test } from '../support/fixtures';
 import type { AllocationUnitRecord } from '../support/pages/pool/pool-data';
-import { findChainRecordOfPool } from '../support/shared-fixture';
+import { chainFailedOnPool, findChainRecordOfPool } from '../support/shared-fixture';
 import {
     ConfirmationDialog,
     errorDialog,
@@ -29,9 +29,10 @@ test.describe('own run of the browser (destructive)', () => {
     test.beforeEach(({ browserKey, shared }) => {
         const record = findChainRecordOfPool(browserKey, shared.pool.id);
         test.skip(
-            record === undefined,
-            `the ${browserKey} chain left no record for this suite run, so it did not run and has already failed or been skipped`,
+            chainFailedOnPool(browserKey, shared.pool.id),
+            `a test of the ${browserKey} chain failed, so the chain played no run`,
         );
+        expect(record, `chain record of the ${browserKey} browser in this suite run`).toBeDefined();
         expect(record?.trainingRunId, 'training run the browser played').toBeDefined();
         runId = record?.trainingRunId as number;
         runAllocationUnitId = record?.trainingRunAllocationUnitId;
