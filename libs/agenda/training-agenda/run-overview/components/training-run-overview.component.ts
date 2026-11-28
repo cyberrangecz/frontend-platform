@@ -92,6 +92,9 @@ export class TrainingRunOverviewComponent implements OnInit {
      * @param accessToken token to access the training run
      */
     access(accessToken: string): void {
+        if (this.isLoading()) {
+            return;
+        }
         this.isLoading.set(true);
         this.trainingRunOverviewService
             .toAccessRun(accessToken)
