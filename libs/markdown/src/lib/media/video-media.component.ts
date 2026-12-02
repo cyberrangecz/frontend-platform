@@ -18,10 +18,11 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { timer } from 'rxjs';
 import { AttachmentDownload } from '../attachment/attachment-download';
 import { formatDuration } from '../attachment/attachment-kind';
-import { AttachmentPoster } from '../attachment/attachment-poster';
+import { AttachmentPoster, posterHashOf } from '../attachment/attachment-poster';
 import { AttachmentMetadata } from '../attachment/attachment-source';
 import { ByteSizePipe } from '../attachment/byte-size.pipe';
 import { aspectRatioOf, hasKnownDimensions, shownWidthOf, videoSizeLimits } from './media-size-limits';
@@ -35,10 +36,11 @@ import { StrandsLine, VideoStrandsPainter, VideoStrandsScene } from './video-str
 const COVERED_STATES: ReadonlySet<MediaCardState> = new Set(['not-loaded', 'downloading', 'failed']);
 
 /**
- * A video attachment. Before the download it shows the stored poster (a hash-seeded placeholder
- * when there is none) with the size, the length and a toggle that offers the download, or
- * playback when the file is already at hand; the toggle downloads the file and then plays it
- * with the platform's own control bar. While a transfer runs, the poster is slightly desaturated
+ * A video attachment. The file downloads by itself. Until it has arrived the card shows the stored
+ * poster (a hash-seeded placeholder when there is none) with the size, the length and a toggle
+ * that plays the file once it is at hand, starting its download at once when it has not begun;
+ * the file then plays with the platform's own control bar. After a failure the toggle becomes a
+ * retry button in the error colour. While a transfer runs, the poster is slightly desaturated
  * and strands drawn by {@link VideoStrandsPainter} run along its bottom edge; once the file has
  * arrived, they collapse into the control bar's seek track while the colour returns and the
  * toggle leaves. A file already at hand plays at once, with no strands. The frame is as wide as
@@ -49,7 +51,7 @@ const COVERED_STATES: ReadonlySet<MediaCardState> = new Set(['not-loaded', 'down
 @Component({
     selector: 'crczp-video-media',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [MatButtonModule, MatIconModule, ByteSizePipe, VideoControlsComponent],
+    imports: [MatButtonModule, MatIconModule, MatTooltipModule, ByteSizePipe, VideoControlsComponent],
     templateUrl: './video-media.component.html',
     styleUrl: './video-media.component.scss',
     host: {
@@ -72,7 +74,7 @@ export class VideoMediaComponent implements SizableCard {
     private readonly metadataSize = computed(() => this.metadata().size);
     protected readonly download = new AttachmentDownload(() => this.metadata().hash);
     protected readonly playback = new MediaPlayback(this.download, () => this.metadata().durationSeconds);
-    protected readonly poster = new AttachmentPoster(() => this.metadata().hash);
+    protected readonly poster = new AttachmentPoster(() => posterHashOf(this.metadata()));
 
     private readonly player = viewChild.required<ElementRef<HTMLVideoElement>>('player');
     private readonly strandsCanvas = viewChild<ElementRef<HTMLCanvasElement>>('strands');
@@ -119,20 +121,12 @@ export class VideoMediaComponent implements SizableCard {
     protected readonly strandsDrawn = computed(
         () => this.transferShown() && (this.playback.state() === 'downloading' || this.forming()),
     );
-    /** Whether the cover offers a download: the file is not yet at hand. */
-    private readonly offersDownload = computed(() => this.playback.state() === 'not-loaded' && !this.download.alreadyDownloaded());
-    protected readonly toggleLabel = computed(() => {
-        const { fileName } = this.metadata();
-        return this.offersDownload() ? `Download and play ${fileName}` : toggleLabelOf(this.playback.state(), fileName);
-    });
-    /** The cover toggle's icon: download until the file is at hand, done while the bar forms, else the playback icon. */
+    protected readonly toggleLabel = computed(() => toggleLabelOf(this.playback.state(), this.metadata().fileName));
+    /** The cover toggle's icon: done while the bar forms, else the playback icon. */
     protected readonly toggleIcon = computed(() => {
         const state = this.playback.state();
         if (this.forming()) {
             return 'download_done';
-        }
-        if (this.offersDownload()) {
-            return 'download';
         }
         if (state === 'downloading' && !this.transferShown()) {
             return toggleIconOf('ready');
@@ -152,7 +146,7 @@ export class VideoMediaComponent implements SizableCard {
         afterNextRender(() => this.playback.attach(this.player().nativeElement));
         effect(() => {
             const size = this.metadataSize();
-            untracked(() => this.download.startIfSmall(size));
+            untracked(() => this.download.autoStart(size));
         });
         effect(() => {
             if (this.download.state() === 'loading') {

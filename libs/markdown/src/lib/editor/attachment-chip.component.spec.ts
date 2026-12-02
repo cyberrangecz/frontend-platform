@@ -16,6 +16,29 @@ vi.mock('@crczp/components', async () => {
     return { RichTooltipDirective };
 });
 
+describe('AttachmentChipComponent poster', () => {
+    function posterRequestsFor(hasPoster: boolean | undefined): number {
+        const poster = vi.fn(() => of(undefined));
+        const video: AttachmentMetadata = { hash: 'hash', fileName: 'clip.mp4', mediaType: 'video/mp4', size: 1, ...(hasPoster !== undefined && { hasPoster }) };
+        TestBed.configureTestingModule({
+            providers: [{ provide: AttachmentSource, useValue: { metadata: () => of(video), poster, isPending: () => false } }],
+        });
+        const fixture = TestBed.createComponent(AttachmentChipComponent);
+        fixture.componentRef.setInput('hash', 'hash');
+        fixture.detectChanges();
+        fixture.detectChanges();
+        return poster.mock.calls.length;
+    }
+
+    it('requests no poster for a video stored without one', () => {
+        expect(posterRequestsFor(false)).toBe(0);
+    });
+
+    it('requests the poster of a video that has one', () => {
+        expect(posterRequestsFor(true)).toBe(1);
+    });
+});
+
 describe('AttachmentChipComponent unavailable tooltip', () => {
     function statusOf(lookup: Observable<AttachmentMetadata | undefined>): string | undefined {
         TestBed.configureTestingModule({

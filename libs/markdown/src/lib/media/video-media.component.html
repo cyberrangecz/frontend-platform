@@ -25,10 +25,7 @@
         }
         <span class="video-meta">{{ stored.size | crczpByteSize }}@if (duration(); as length) { · {{ length }}}</span>
         @if (playback.state() === 'failed') {
-            <div class="video-error" role="alert">
-                <span>Could not load {{ stored.fileName }}.</span>
-                <button mat-stroked-button type="button" (click)="playback.toggle()">Retry</button>
-            </div>
+            <div class="video-error" role="alert">Could not load {{ stored.fileName }}.</div>
         }
     } @else {
         <crczp-video-controls
@@ -50,6 +47,7 @@
                 #coverToggle
                 [attr.aria-disabled]="playback.state() === 'downloading' || null"
                 [attr.aria-label]="toggleLabel()"
+                [matTooltip]="playback.state() === 'failed' ? toggleLabel() : ''"
                 (click)="playback.toggle()"
             >
                 <mat-icon aria-hidden="true">{{ toggleIcon() }}</mat-icon>

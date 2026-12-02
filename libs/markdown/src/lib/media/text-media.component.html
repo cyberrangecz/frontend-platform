@@ -80,19 +80,10 @@
             <progress class="text-progress" max="1" [attr.value]="download.progress()" [attr.aria-label]="'Downloading ' + stored.fileName"></progress>
         </div>
     }
-    @case ('waiting') {
-        <div class="text-notice">
-            <span class="text-notice-message">This file is large, so its preview loads only when you ask.</span>
-            <button mat-stroked-button type="button" class="text-notice-action" (click)="load()">
-                <mat-icon>visibility</mat-icon>
-                Load preview
-            </button>
-        </div>
-    }
     @case ('error') {
         <div class="text-notice" role="alert">
-            <span class="text-notice-message">The preview could not load.</span>
-            <button mat-stroked-button type="button" class="text-notice-action" (click)="load()">Retry</button>
+            <span class="text-notice-message">Could not load {{ stored.fileName }}.</span>
+            <crczp-retry-button class="text-notice-action" [fileName]="stored.fileName" (retry)="download.retry()" />
         </div>
     }
 }

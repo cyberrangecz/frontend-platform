@@ -5,6 +5,7 @@
     class="audio-toggle"
     [attr.aria-disabled]="preparing() || null"
     [attr.aria-label]="toggleLabel()"
+    [matTooltip]="playback.state() === 'failed' ? toggleLabel() : ''"
     (click)="toggle()"
 >
     @for (icon of [toggleIcon()]; track icon) {
@@ -19,9 +20,6 @@
         <progress class="audio-progress" max="1" [value]="download.progress()" [attr.aria-label]="'Downloading ' + stored.fileName"></progress>
     }
     @if (playback.state() === 'failed') {
-        <span class="audio-error" role="alert">
-            Could not load {{ stored.fileName }}.
-            <button mat-stroked-button type="button" (click)="playback.toggle()">Retry</button>
-        </span>
+        <span class="audio-error" role="alert">Could not load {{ stored.fileName }}.</span>
     }
 </span>

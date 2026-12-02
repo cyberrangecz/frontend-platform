@@ -1,7 +1,12 @@
 import { computed, DestroyRef, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { defaultIfEmpty, map } from 'rxjs';
-import { AttachmentContent, AttachmentSource } from './attachment-source';
+import { AttachmentContent, AttachmentMetadata, AttachmentSource } from './attachment-source';
+
+/** The hash to request a poster for, or undefined when the metadata says the file has none. */
+export function posterHashOf({ hash, hasPoster }: AttachmentMetadata): string | undefined {
+    return hasPoster === false ? undefined : hash;
+}
 
 /**
  * Loads the stored poster of an attachment through the injected source and exposes it as an

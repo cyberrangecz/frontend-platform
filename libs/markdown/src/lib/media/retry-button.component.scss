@@ -1,0 +1,31 @@
+@use '../styles/presentation' as presentation;
+@use 'media-tokens' as tokens;
+
+:host {
+    display: inline-grid;
+    width: tokens.$status-circle-size;
+    height: tokens.$status-circle-size;
+}
+
+.retry-button {
+    @include presentation.centered-icon-button;
+    --mat-icon-button-state-layer-size: #{tokens.$status-circle-size};
+    --mat-icon-button-icon-color: var(--mat-sys-on-error);
+    --mat-icon-button-state-layer-color: var(--mat-sys-on-error);
+
+    width: tokens.$status-circle-size;
+    height: tokens.$status-circle-size;
+    padding: 0;
+    background: var(--mat-sys-error);
+
+    transition: transform tokens.$duration-base presentation.$ease-emphasized;
+
+    &:hover {
+        transform: scale(1.06);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--mat-sys-error);
+        outline-offset: var(--space-4xs);
+    }
+}

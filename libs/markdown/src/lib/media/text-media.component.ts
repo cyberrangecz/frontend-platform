@@ -31,6 +31,7 @@ import { formatBytes, typeLabelOf } from '../attachment/attachment-kind';
 import { AttachmentMetadata } from '../attachment/attachment-source';
 import { ByteSizePipe } from '../attachment/byte-size.pipe';
 import { DownloadIconComponent } from './download-icon.component';
+import { RetryButtonComponent } from './retry-button.component';
 import { textPreviewExtensions } from './text-preview.extensions';
 
 /** Fewest lines that make a preview start collapsed. */
@@ -40,16 +41,16 @@ const COPIED_DURATION_MS = 2000;
 
 /**
  * A text attachment, such as a configuration file or script, shown inline in a framed, read-only
- * code view with line numbers and token colours. A file under the auto-load limit downloads right
- * after the card renders; a larger one waits for the reader to load it. A long file starts
- * collapsed to its first lines and expands in place. The file can be downloaded at any time and
- * copied once loaded. The host carries the state (waiting, loading, loaded, error) as a class and
- * a data attribute, and the download progress as a custom property.
+ * code view with line numbers and token colours. The file downloads by itself once the card
+ * renders; a failure shows a retry button. A long file starts collapsed to its first lines and
+ * expands in place. The file can be saved to the device at any time and copied once loaded. The
+ * host carries the state (loading, loaded, error) as a class and a data attribute, and the
+ * download progress as a custom property.
  */
 @Component({
     selector: 'crczp-text-media',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [CodeEditor, MatButtonModule, MatIconModule, MatTooltipModule, NgxSkeletonLoaderComponent, ByteSizePipe, DownloadIconComponent],
+    imports: [CodeEditor, MatButtonModule, MatIconModule, MatTooltipModule, NgxSkeletonLoaderComponent, ByteSizePipe, DownloadIconComponent, RetryButtonComponent],
     templateUrl: './text-media.component.html',
     styleUrl: './text-media.component.scss',
     host: {
@@ -66,7 +67,6 @@ export class TextMediaComponent {
     private readonly body = viewChild<ElementRef<HTMLElement>>('body');
 
     readonly metadata = input.required<AttachmentMetadata>();
-    private readonly metadataSize = computed(() => this.metadata().size);
     readonly label = input('');
 
     protected readonly download = new AttachmentDownload(() => this.metadata().hash);
@@ -100,13 +100,9 @@ export class TextMediaComponent {
     /** The text as drawn, without the newline that ends its last line. */
     protected readonly shownText = computed(() => (this.text() ?? '').replace(/\n$/, ''));
     protected readonly lineCount = computed(() => this.shownText().split('\n').length);
-    protected readonly state = computed<'waiting' | 'loading' | 'loaded' | 'error'>(() => {
-        const downloadState = this.download.state();
-        if (downloadState === 'error' || this.content.error()) {
+    protected readonly state = computed<'loading' | 'loaded' | 'error'>(() => {
+        if (this.download.state() === 'error' || this.content.error()) {
             return 'error';
-        }
-        if (downloadState === 'idle') {
-            return 'waiting';
         }
         return this.text() === null ? 'loading' : 'loaded';
     });
@@ -118,14 +114,11 @@ export class TextMediaComponent {
     protected readonly settled = signal(false);
     protected readonly copied = signal(false);
     private readonly saveRequested = signal(false);
-    private readonly size = computed(() => this.metadata().size);
 
     constructor() {
         effect(() => {
-            const size = this.metadataSize();
-            untracked(() => {
-                this.download.startIfSmall(size);
-            });
+            const size = this.metadata().size;
+            untracked(() => this.download.autoStart(size));
         });
         effect(() => {
             const url = this.download.url();
@@ -134,10 +127,6 @@ export class TextMediaComponent {
                 this.save(url);
             }
         });
-    }
-
-    protected load(): void {
-        this.download.start();
     }
 
     protected saveFile(): void {

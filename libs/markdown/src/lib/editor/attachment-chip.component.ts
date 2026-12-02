@@ -3,7 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { RichTooltipDirective, RichTooltipModel } from '@crczp/components';
 import { AttachmentFacts, AttachmentFailure } from '../attachment/attachment-facts';
 import { ATTACHMENT_KIND_ICONS, attachmentKindOf, chipDetailOf, formatBytes, formatDuration, typeLabelOf } from '../attachment/attachment-kind';
-import { AttachmentPoster } from '../attachment/attachment-poster';
+import { AttachmentPoster, posterHashOf } from '../attachment/attachment-poster';
 
 const MISSING_ICON = 'link_off';
 const MISSING_COLOR = 'var(--mat-sys-error)';
@@ -52,7 +52,8 @@ export class AttachmentChipComponent {
     });
     private readonly poster = new AttachmentPoster(() => {
         const kind = this.kind();
-        return kind === 'video' || kind === 'image' ? this.hash() : undefined;
+        const metadata = this.metadata();
+        return metadata && (kind === 'video' || kind === 'image') ? posterHashOf(metadata) : undefined;
     });
 
     protected readonly state = computed(() => {
