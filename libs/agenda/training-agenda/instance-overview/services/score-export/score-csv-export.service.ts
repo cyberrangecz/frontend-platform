@@ -1,5 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { catchError, from, map, Observable, switchMap, take } from 'rxjs';
+import { catchError, from, map, Observable, of, switchMap, take } from 'rxjs';
 import { LinearTrainingInstanceApi } from '@crczp/training-api';
 import { ErrorHandlerService } from '@crczp/utils';
 import { ParticipantScoreRow } from '@crczp/training-model';
@@ -43,9 +44,15 @@ export class ScoreCsvExportService {
                 return from(exportCsv(exportable));
             }),
             map(() => true),
-            catchError((err) =>
-                this.errorHandler.emitAPIError(err, EXPORT_OPERATION).pipe(map(() => false)),
-            ),
+            catchError((err) => {
+                if (!(err instanceof HttpErrorResponse)) {
+                    this.errorHandler.emitFrontendErrorNotification(
+                        err instanceof Error ? err.message : String(err),
+                        EXPORT_OPERATION,
+                    );
+                }
+                return of(false);
+            }),
         );
     }
 }
