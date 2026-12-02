@@ -88,7 +88,9 @@ const PORTAL_CONFIG = {
     polling: { pollingPeriodShortMs: 1000, retryCount: 1 },
 };
 
-function createRunningSandbox(): AbstractSandbox {
+function createRunningSandbox(
+    stages: RequestStageState[] = [RequestStageState.FINISHED, RequestStageState.RUNNING],
+): AbstractSandbox {
     return new AbstractSandbox({
         id: 5,
         comment: '',
@@ -99,7 +101,7 @@ function createRunningSandbox(): AbstractSandbox {
         allocationRequest: {
             id: 31,
             createdAt: new Date(),
-            stages: [RequestStageState.RUNNING],
+            stages,
         },
         cleanupRequest: null,
     } as never);
@@ -169,9 +171,12 @@ function readCancelAllocationsDisabled(service: SandboxInstanceService): Promise
     return firstValueFrom(isObservable(disabled) ? disabled : of(disabled()));
 }
 
-function readCancelBuildDisabled(service: SandboxInstanceService): Promise<boolean> {
+function readCancelBuildDisabled(
+    service: SandboxInstanceService,
+    sandbox: AbstractSandbox = createRunningSandbox(),
+): Promise<boolean> {
     const table = new PoolDetailTable(
-        { ...createPaginatedResource<AbstractSandbox>(10), elements: [createRunningSandbox()] },
+        { ...createPaginatedResource<AbstractSandbox>(10), elements: [sandbox] },
         service,
         false,
         new BusyGuard(service.isDeleting$).renew(),
@@ -197,7 +202,13 @@ describe('Cancel actions while their request is in flight', () => {
         expect(await readCancelAllocationsDisabled(service)).toBe(false);
     });
 
-    it('keep Cancel build enabled while nothing runs', async () => {
+    it('disable Cancel build while the first allocation stage runs', async () => {
+        const firstStageRunning = createRunningSandbox([RequestStageState.RUNNING, RequestStageState.QUEUED]);
+
+        expect(await readCancelBuildDisabled(createHarness().service, firstStageRunning)).toBe(true);
+    });
+
+    it('keep Cancel build enabled once the first allocation stage is over and nothing runs', async () => {
         expect(await readCancelBuildDisabled(createHarness().service)).toBe(false);
     });
 

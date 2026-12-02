@@ -16,13 +16,34 @@ import { LogView, SyntaxHighlighting } from '@crczp/components';
 import { AllocationRequestDetailComponent } from '../../allocation-request-detail.component';
 import { OUTPUTS_NOT_FETCHED } from '../../../services/state/detail/outputs.service';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { MatIcon } from '@angular/material/icon';
+
+interface EmptyStateCopy {
+    heading: string;
+    description: string;
+}
+
+const NOT_STARTED_COPY: EmptyStateCopy = {
+    heading: 'Stage not started',
+    description: 'Output appears here once the stage starts.',
+};
+
+const NO_OUTPUT_COPY: EmptyStateCopy = {
+    heading: 'No output',
+    description: 'This stage finished without writing any output.',
+};
+
+const FAILED_COPY: EmptyStateCopy = {
+    heading: 'No output',
+    description: 'This stage failed without writing any output.',
+};
 
 @Component({
     selector: 'crczp-allocation-stage-detail',
     templateUrl: './allocation-stage-detail.component.html',
     styleUrl: './allocation-stage-detail.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LogView],
+    imports: [LogView, MatIcon],
 })
 export class AllocationStageDetailComponent {
     readonly stage = input.required<StageAdapter>();
@@ -50,10 +71,32 @@ export class AllocationStageDetailComponent {
         return `${stageName}-request-${requestId}.log`;
     });
 
-    protected isStageSettled(): boolean {
+    /** Whether the log view is shown: while loading, with content, or whenever the stage is running or retrying. */
+    protected readonly showsLog = computed(() => {
+        const outputs = this.outputsState();
         const stage = this.stage();
-        return stage.hasFinished() || stage.hasFailed();
-    }
+        return (
+            outputs.status === 'loading' ||
+            (outputs.status === 'fetched' && !!outputs.content) ||
+            stage.isRunning() ||
+            stage.hasRetry()
+        );
+    });
+
+    /** Copy of the empty state for a stage without output, or null while the outcome is still unknown. */
+    protected readonly emptyStateCopy = computed<EmptyStateCopy | null>(() => {
+        const stage = this.stage();
+        if (stage.isInQueue()) {
+            return NOT_STARTED_COPY;
+        }
+        const isSettled = stage.hasFinished() || stage.hasFailed();
+        if (!isSettled || this.outputsState().status !== 'fetched') {
+            return null;
+        }
+        return stage.hasFailed() && !stage.failedByEarlierStage
+            ? FAILED_COPY
+            : NO_OUTPUT_COPY;
+    });
 
     private observeOutputs() {
         const stage$ = toObservable(this.stage);

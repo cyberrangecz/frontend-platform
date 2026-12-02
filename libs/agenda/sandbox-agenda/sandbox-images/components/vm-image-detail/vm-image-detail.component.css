@@ -1,6 +1,42 @@
-.image-detail-container {
-    max-height: 150px;
+:host {
+    display: block;
     width: 100%;
-    overflow-y: scroll;
-    padding: 10px 0;
+    box-sizing: border-box;
+}
+
+.image-attributes {
+    display: grid;
+    grid-template-columns: repeat(var(--attribute-columns, 1), minmax(0, max-content));
+    gap: var(--space-sm) var(--space-3xl);
+    margin: 0;
+    padding: var(--space-md) 0;
+}
+
+.attribute {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-xs);
+    justify-self: start;
+    min-width: 0;
+}
+
+.attribute-label {
+    flex: none;
+    font-weight: var(--font-weight-semibold, 600);
+    color: var(--neutral-50);
+}
+
+.attribute-label::after {
+    content: ':';
+}
+
+.attribute-value {
+    margin: 0;
+    min-width: 0;
+    color: var(--mat-sys-on-surface);
+    overflow-wrap: anywhere;
+}
+
+.attribute-value-empty {
+    color: var(--mat-sys-on-surface-variant);
 }

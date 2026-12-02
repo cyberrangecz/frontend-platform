@@ -1,5 +1,5 @@
 import { ActivatedRoute, Router } from '@angular/router';
-import { Request, RequestStage, RequestStageTypeMapper } from '@crczp/sandbox-model';
+import { Request, RequestStage, RequestStageType, RequestStageTypeMapper } from '@crczp/sandbox-model';
 import { fromEvent, Observable } from 'rxjs';
 import { map, switchMap, tap } from 'rxjs/operators';
 import { RequestStagesService } from '../services/state/request-stages.service';
@@ -352,7 +352,28 @@ export abstract class RequestDetailComponent {
             if (stage.repoUrl) {
                 stage.repoUrl = repoUrl?.repoUrl;
             }
+            stage.failedByEarlierStage = stage.hasFailed() && this.hasEarlierFailure(stage, stages);
             return stage;
         });
+    }
+
+    /**
+     * Whether a stage executed before the given one has failed. Stages are sorted in allocation order;
+     * a cleanup runs them in reverse.
+     */
+    private hasEarlierFailure(stage: StageAdapter, stages: StageAdapter[]): boolean {
+        const index = stages.indexOf(stage);
+        const earlierStages = this.isCleanupStage(stage)
+            ? stages.slice(index + 1)
+            : stages.slice(0, index);
+        return earlierStages.some((earlierStage) => earlierStage.hasFailed());
+    }
+
+    private isCleanupStage(stage: StageAdapter): boolean {
+        return (
+            stage.type === RequestStageType.TERRAFORM_CLEANUP ||
+            stage.type === RequestStageType.NETWORKING_ANSIBLE_CLEANUP ||
+            stage.type === RequestStageType.USER_ANSIBLE_CLEANUP
+        );
     }
 }
