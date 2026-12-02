@@ -9,7 +9,7 @@
         (keydown.enter)="$event.preventDefault()">
 
         <mat-label>Access Token Prefix</mat-label>
-        <input matInput (paste)="onPaste($event)" (keyup)="onKeyup($event)"
+        <input #prefix matInput (paste)="onPaste($event)" (keyup)="onKeyup($event)"
           placeholder="Access Token Prefix" formControlName="accessTokenPrefix"
           required>
         <crczp-clear-input-suffix [control]="accessTokenPrefix" matSuffix />
