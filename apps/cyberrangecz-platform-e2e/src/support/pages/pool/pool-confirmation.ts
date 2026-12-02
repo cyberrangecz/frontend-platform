@@ -12,7 +12,7 @@ export interface ExpectedConfirmation {
 export const poolConfirmations = {
     unlockSandbox: (allocationUnitId: number): ExpectedConfirmation => ({
         title: 'Unlock Sandbox',
-        message: `Do you want to unlock sandbox ${allocationUnitId}?`,
+        message: `Do you want to unlock sandbox ${allocationUnitId}? The next trainee who receives it gets it exactly as it was left, with its files and shell history. Delete it instead to hand out a clean sandbox.`,
         confirmLabel: 'Unlock',
     }),
     deleteAllSandboxes: (poolId: number): ExpectedConfirmation => ({

@@ -169,22 +169,33 @@ test.describe('sandbox-image', () => {
             await images.table.expandButton(row).click();
             const details = images.table.expandedDetails.first();
             for (const label of [
-                'OS Distro:',
-                'OS Type:',
-                'Disk Format:',
-                'Container Format:',
-                'Min Disk:',
-                'Min Ram:',
-                'Visibility:',
-                'Created At:',
-                'Tags:',
-                'Version:',
+                'OS distro',
+                'OS type',
+                'Disk format',
+                'Container format',
+                'Min disk',
+                'Min RAM',
+                'Visibility',
+                'Created at',
+                'Tags',
+                'Version',
             ]) {
-                await soft(details, `detail ${label}`).toContainText(label);
+                await soft(details.getByText(label, { exact: true }), `detail label ${label}`).toBeVisible();
             }
+            await soft(details, 'minimum disk with its unit').toContainText(/Min disk\s*\d+ GB/);
+            await soft(details, 'minimum memory with its unit').toContainText(/Min RAM\s*\d+ MB/);
             await checkpoint(page, 'image detail expanded');
             await images.table.expandButton(row).click();
             await soft(images.table.expandedDetails, 'details collapsed').toHaveCount(0);
+        });
+
+        await test.step('expands and collapses a row when its name cell is clicked', async () => {
+            const row = images.table.rows.first();
+            const nameCell = row.locator(`td:nth-child(${(await images.table.columnIndex('Name')) + 1})`);
+            await nameCell.click();
+            await soft(images.table.expandedDetails, 'details expanded by the row click').toHaveCount(1);
+            await nameCell.click();
+            await soft(images.table.expandedDetails, 'details collapsed by a second row click').toHaveCount(0);
         });
 
         await test.step('shows a range label and moves forward and back when more than one page exists', async () => {
