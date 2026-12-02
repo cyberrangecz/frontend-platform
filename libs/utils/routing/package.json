@@ -12,6 +12,7 @@
         "@angular/material": "*",
         "@sentinel/components": "*",
         "@crczp/utils": "0.0.1",
+        "@crczp/api-common": "*",
         "@angular/core": "^22.0.0",
         "@crczp/sandbox-model": "0.0.1",
         "@crczp/sandbox-api": "*",
