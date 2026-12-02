@@ -132,6 +132,13 @@ export async function waitForPoolToDrain(sandbox: ApiClient, poolId: number): Pr
 export const isBuilding = (unit: AllocationUnitRecord): boolean =>
     unit.cleanup_request === null && unit.allocation_request.stages.includes('RUNNING');
 
+/** Whether the first stage finished, a later stage is still queued or running and nothing failed, so the build can be cancelled. */
+export const isBuildingPastFirstStage = (unit: AllocationUnitRecord): boolean =>
+    unit.cleanup_request === null &&
+    unit.allocation_request.stages[0] === 'FINISHED' &&
+    hasUnfinishedAllocation(unit) &&
+    !unit.allocation_request.stages.includes('FAILED');
+
 /** Whether the unit's first stage is running and no cleanup started, so a cleanup request leaves the unit alone. */
 export const isInFirstStage = (unit: AllocationUnitRecord): boolean =>
     unit.cleanup_request === null && unit.allocation_request.stages[0] === 'RUNNING';
