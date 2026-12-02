@@ -39,10 +39,40 @@ function chipLine(frame: MarkdownEditorFrame, file: AttachmentFixture): Locator 
     });
 }
 
+const EDITOR_QUIET_MILLISECONDS = 100;
+
+/** Resolves once the Raw editor content has had no DOM mutation (child list, subtree, character data or attributes) for the quiet period. */
+async function waitForEditorToSettle(frame: MarkdownEditorFrame): Promise<void> {
+    await frame.rawContent.evaluate(
+        (element, quietMilliseconds) =>
+            new Promise<void>((resolve) => {
+                let timer: ReturnType<typeof setTimeout>;
+                const observer = new MutationObserver(arm);
+                function arm(): void {
+                    clearTimeout(timer);
+                    timer = setTimeout(() => {
+                        observer.disconnect();
+                        resolve();
+                    }, quietMilliseconds);
+                }
+                observer.observe(element, {
+                    childList: true,
+                    subtree: true,
+                    characterData: true,
+                    attributes: true,
+                });
+                arm();
+            }),
+        EDITOR_QUIET_MILLISECONDS,
+    );
+}
+
 /** Puts the caret right after the chip of a file and removes the chip with Backspace. */
 async function removeRawChip(frame: MarkdownEditorFrame, file: AttachmentFixture): Promise<void> {
     await chipLine(frame, file).click();
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.press('End');
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.press('Backspace');
 }
 
@@ -59,6 +89,7 @@ async function typeAtEndOfRaw(frame: MarkdownEditorFrame, typed: string): Promis
     await frame.rawContent.focus();
     await expect(frame.rawContent).toBeFocused();
     await frame.page.keyboard.press('Control+End');
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.type(typed);
 }
 
@@ -147,6 +178,7 @@ test.describe('linear-definition.attachments edits', () => {
 
             await frame.rawContent.focus();
             await page.keyboard.press('Control+Home');
+            await waitForEditorToSettle(frame);
             await page.keyboard.type('Note ');
             await expect(frame.rawContent).toContainText('Note # Title');
             releaseUpload();
@@ -217,6 +249,7 @@ test.describe('linear-definition.attachments edits', () => {
             await removeRawChip(frame, other);
             await expect(frame.rawChips).toHaveCount(0);
             await expect(undoButton(page)).toBeVisible();
+            await waitForEditorToSettle(frame);
             await page.keyboard.type('X');
 
             await expect(undoButton(page)).toBeHidden();

@@ -5,6 +5,7 @@ import {
     ATTACHMENT_LIST,
     ATTACHMENTS,
     type AttachmentFixture,
+    imageFixtureOfSize,
     referencesOf,
     textFixtureNamed,
 } from '../../support/scenario/attachment-fixtures';
@@ -133,7 +134,102 @@ async function expectRenderedAfterReload(
 }
 
 const CARD_DOWNLOAD_PENDING =
-    'crczp-attachment-media :is([data-state="idle"], [data-state="waiting"], [data-state="not-loaded"], [data-state="loading"], [data-state="downloading"])';
+    'crczp-attachment-media :is([data-state="idle"], [data-state="not-loaded"], [data-state="loading"], [data-state="downloading"])';
+
+const ATTACHMENT_FILE_ROUTE = '**/training-definitions/*/attachments/*';
+const REPORTED_HEAVY_FILE_BYTES = 6 * 1024 * 1024;
+const QUEUE_TURN_TIMEOUT_MILLISECONDS = 20_000;
+const MAX_CONCURRENT_HEAVY_DOWNLOADS = 2;
+const LIGHT_SLOT_COUNT = 3;
+
+/** Attachment downloads held in flight by route interception. */
+interface HeldDownloads {
+    /** Hashes whose download request has reached the network, in arrival order. */
+    requested(): string[];
+    /** Lets the held download of the hash proceed, also when its request has not arrived yet. */
+    release(hash: string): void;
+    releaseAll(): void;
+}
+
+/**
+ * Holds the file download of every hash in `held` until it is released, and makes the HEAD
+ * answer of every hash in `heavy` report a size over the heavy-file threshold, so a small fixture is
+ * treated as a heavy file. Installed before the editor opens, so no size is read unrouted.
+ */
+async function holdDownloads(
+    page: Page,
+    { held, heavy = [] }: { held: readonly string[]; heavy?: readonly string[] },
+): Promise<HeldDownloads> {
+    const requested: string[] = [];
+    const releases = new Map<string, () => void>();
+    const gates = new Map<string, Promise<void>>(
+        held.map((hash) => [
+            hash,
+            new Promise<void>((resolve) => releases.set(hash, resolve)),
+        ]),
+    );
+    await page.route(ATTACHMENT_FILE_ROUTE, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const hash = url.pathname.split('/').pop() ?? '';
+        if (url.searchParams.has('poster')) {
+            return route.continue();
+        }
+        if (request.method() === 'HEAD' && heavy.includes(hash)) {
+            const response = await route.fetch();
+            return route.fulfill({
+                response,
+                headers: {
+                    ...response.headers(),
+                    'content-length': String(REPORTED_HEAVY_FILE_BYTES),
+                },
+            });
+        }
+        const gate = gates.get(hash);
+        if (request.method() === 'GET' && gate) {
+            requested.push(hash);
+            await gate;
+        }
+        return route.continue();
+    });
+    return {
+        requested: () => [...requested],
+        release: (hash) => releases.get(hash)?.(),
+        releaseAll: () => releases.forEach((release) => release()),
+    };
+}
+
+/** Distinct in-memory images, each a different file. */
+function distinctImages(count: number, offset = 0): AttachmentFixture[] {
+    return Array.from({ length: count }, (_, index) =>
+        imageFixtureOfSize(16 + offset + index, 16),
+    );
+}
+
+/** Waits until no card is downloading and each of the first `count` image cards shows its picture. */
+async function expectImagesLoaded(
+    frame: MarkdownEditorFrame,
+    count: number,
+): Promise<void> {
+    await expect(frame.root.locator(CARD_DOWNLOAD_PENDING)).toHaveCount(0, {
+        timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+    });
+    for (let index = 0; index < count; index++) {
+        await expect
+            .poll(() =>
+                frame.cards
+                    .locator('crczp-image-media')
+                    .nth(index)
+                    .locator('img.image-picture')
+                    .evaluate((image: HTMLImageElement) => image.naturalWidth),
+            )
+            .toBeGreaterThan(0);
+    }
+}
+
+function hashesOf(files: readonly AttachmentFixture[]): string[] {
+    return files.map(({ hash }) => hash);
+}
 
 /** Waits until every card has finished its download and stopped moving, so positions read afterwards stay valid. */
 async function expectCardsSettled(
@@ -240,6 +336,7 @@ test.describe('linear-definition.attachments', () => {
                 frame.materialRows.filter({ hasText: file.fileName }),
                 frame.rawContent.locator('.cm-line').first(),
             );
+            await expect(frame.materialsPanel).toBeHidden();
             await expect(
                 frame.rawChips.filter({ hasText: file.fileName }),
             ).toHaveCount(1);
@@ -316,272 +413,226 @@ test.describe('linear-definition.attachments', () => {
         });
     });
 
-    test('downloads small media one after another from top to bottom', async ({
+    test('starts light media at most 3 at once, top to bottom', async ({
         page,
         apiAs,
         uniqueName,
     }) => {
-        const api = apiAs('trainingDesigner');
-        const files = [
-            ATTACHMENTS.image,
-            ATTACHMENTS.audio,
-            ATTACHMENTS.video,
-            ATTACHMENTS.text,
-        ];
+        const images = distinctImages(LIGHT_SLOT_COUNT + 1);
+        const hashes = hashesOf(images);
+        const downloads = await holdDownloads(page, { held: hashes });
         const { frame } = await openInfoEditor(
             page,
-            api,
+            apiAs('trainingDesigner'),
             uniqueName('attachments-queue'),
-            referencesOf(files),
-            files,
+            referencesOf(images),
+            images,
         );
-        await page.evaluate(() => {
-            const log: { tag: string; running: boolean }[] = [];
-            (window as unknown as { downloadLog: typeof log }).downloadLog =
-                log;
-            new MutationObserver((records) => {
-                for (const record of records) {
-                    const target = record.target as HTMLElement;
-                    if (
-                        record.attributeName === 'data-state' &&
-                        /^crczp-(image|audio|video|text)-media$/i.test(
-                            target.tagName,
-                        )
-                    ) {
-                        const state = target.getAttribute('data-state');
-                        log.push({
-                            tag: target.tagName.toLowerCase(),
-                            running:
-                                state === 'loading' || state === 'downloading',
-                        });
-                    }
-                }
-            }).observe(document.body, {
-                attributes: true,
-                subtree: true,
-                attributeFilter: ['data-state'],
-            });
-        });
-
         await frame.previewTab.click();
-        await expect(frame.cards).toHaveCount(files.length);
+
+        await expect
+            .poll(() => [...downloads.requested()].sort(), {
+                timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+            })
+            .toEqual([...hashes.slice(0, LIGHT_SLOT_COUNT)].sort());
         await expect(
-            frame.root.locator(
-                'crczp-image-media, crczp-audio-media, crczp-video-media, crczp-text-media',
-            ),
-        ).toHaveCount(files.length);
-        await expect(frame.root.locator(CARD_DOWNLOAD_PENDING)).toHaveCount(0);
+            frame.cards.locator('crczp-image-media').nth(LIGHT_SLOT_COUNT),
+        ).toHaveAttribute('data-state', 'idle');
+        expect(downloads.requested()).toHaveLength(LIGHT_SLOT_COUNT);
 
-        const log = await page.evaluate(
-            () =>
-                (
-                    window as unknown as {
-                        downloadLog: { tag: string; running: boolean }[];
-                    }
-                ).downloadLog,
-        );
-        const running = new Set<string>();
-        const startOrder: string[] = [];
-        for (const { tag, running: isRunning } of log) {
-            if (isRunning) {
-                running.add(tag);
-                if (!startOrder.includes(tag)) {
-                    startOrder.push(tag);
+        downloads.release(hashes[0]);
+        await expect
+            .poll(downloads.requested, {
+                timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+            })
+            .toEqual(hashes);
+
+        downloads.releaseAll();
+        await expectImagesLoaded(frame, images.length);
+    });
+
+    test.describe('Preview at a wide viewport', () => {
+        test.use({ viewport: WIDE_VIEWPORT });
+
+        test('starts a text block between 2 media in Preview from the slot beside them, and only there', async ({
+            page,
+            apiAs,
+            uniqueName,
+        }) => {
+            const api = apiAs('trainingDesigner');
+            const pair = [ATTACHMENTS.image, ATTACHMENTS.audio];
+            const { frame } = await openInfoEditor(
+                page,
+                api,
+                uniqueName('attachments-preview-slot'),
+                `${referencesOf(pair)}\n\nClosing text`,
+                pair,
+            );
+            await frame.previewTab.click();
+            await expect(frame.previewPage).toBeVisible();
+            const [first, second] = [frame.cards.nth(0), frame.cards.nth(1)];
+            await second.scrollIntoViewIfNeeded();
+            const firstBox = (await first.boundingBox())!;
+            const secondBox = (await second.boundingBox())!;
+
+            await page.mouse.move(
+                firstBox.x + firstBox.width / 2,
+                firstBox.y + 4,
+            );
+            await expect(frame.insertSlot).toBeVisible();
+            await page.mouse.move(
+                firstBox.x + firstBox.width / 2,
+                (firstBox.y + firstBox.height + secondBox.y) / 2,
+            );
+            await expect(frame.insertSlot).toBeVisible();
+            await page.mouse.move(
+                secondBox.x + secondBox.width / 2,
+                secondBox.y + secondBox.height - 4,
+            );
+            await expect(frame.insertSlot).toHaveCount(0);
+
+            await page.mouse.move(
+                firstBox.x + firstBox.width / 2,
+                (firstBox.y + firstBox.height + secondBox.y) / 2,
+            );
+            await clickInsertSlotUnderPointer(page, frame);
+            await expect(frame.previewEditor).toBeFocused();
+            await frame.previewEditor.fill('between');
+            await page.keyboard.press('Escape');
+
+            await frame.rawTab.click();
+            await expect(frame.rawTab).toBeChecked();
+            await expect(frame.rawChips).toHaveCount(pair.length);
+            await expect(frame.rawContent).toContainText('between');
+            await frame.previewTab.click();
+            await second.scrollIntoViewIfNeeded();
+            const reopenedBox = (await first.boundingBox())!;
+            await page.mouse.move(
+                reopenedBox.x + reopenedBox.width / 2,
+                reopenedBox.y + 4,
+            );
+            await expect(frame.insertSlot).toBeVisible();
+            const inserted = frame.previewPage.locator('.preview-block', {
+                hasText: 'between',
+            });
+            const insertedBox = (await inserted.boundingBox())!;
+            await page.mouse.move(
+                insertedBox.x + insertedBox.width / 2,
+                insertedBox.y + insertedBox.height / 2,
+            );
+            await expect(frame.insertSlot).toHaveCount(0);
+        });
+
+        test('keeps every media card in Preview when a text block is inserted, typed in and deleted', async ({
+            page,
+            apiAs,
+            uniqueName,
+        }) => {
+            const api = apiAs('trainingDesigner');
+            const files = [
+                ATTACHMENTS.image,
+                ATTACHMENTS.audio,
+                ATTACHMENTS.video,
+                ATTACHMENTS.text,
+            ];
+            const { frame } = await openInfoEditor(
+                page,
+                api,
+                uniqueName('attachments-preview-stable'),
+                `${referencesOf(files)}\n\nClosing text`,
+                files,
+            );
+            await frame.previewTab.click();
+            for (const file of files) {
+                await expect(frame.cardOf(file)).toBeVisible();
+            }
+            await expectCardsSettled(frame, files.length);
+
+            const tagCards = () =>
+                frame.cards.evaluateAll((cards) =>
+                    cards.forEach((card, index) => {
+                        (card as HTMLElement & { cardTag?: number }).cardTag =
+                            index;
+                    }),
+                );
+            const survivingTags = () =>
+                frame.cards.evaluateAll((cards) =>
+                    cards.map(
+                        (card) =>
+                            (card as HTMLElement & { cardTag?: number })
+                                .cardTag ?? -1,
+                    ),
+                );
+            await tagCards();
+            const downloads: string[] = [];
+            page.on('request', (request) => {
+                if (
+                    request.url().includes('/materials') ||
+                    request.url().includes('attachment')
+                ) {
+                    downloads.push(request.url());
                 }
-            } else {
-                running.delete(tag);
-            }
-            expect(
-                running.size,
-                `downloads running together: ${[...running].join(', ')}`,
-            ).toBeLessThanOrEqual(1);
-        }
-        expect(startOrder).toEqual([
-            'crczp-image-media',
-            'crczp-audio-media',
-            'crczp-video-media',
-            'crczp-text-media',
-        ]);
-    });
+            });
 
-    test('starts a text block between 2 media in Preview from the slot beside them, and only there', async ({
-        page,
-        apiAs,
-        uniqueName,
-    }) => {
-        const api = apiAs('trainingDesigner');
-        const pair = [ATTACHMENTS.image, ATTACHMENTS.audio];
-        const { frame } = await openInfoEditor(
-            page,
-            api,
-            uniqueName('attachments-preview-slot'),
-            `${referencesOf(pair)}\n\nClosing text`,
-            pair,
-        );
-        await frame.previewTab.click();
-        await expect(frame.previewPage).toBeVisible();
-        await page.setViewportSize(WIDE_VIEWPORT);
-        const [first, second] = [frame.cards.nth(0), frame.cards.nth(1)];
-        await second.scrollIntoViewIfNeeded();
-        const firstBox = (await first.boundingBox())!;
-        const secondBox = (await second.boundingBox())!;
-
-        await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + 4);
-        await expect(frame.insertSlot).toBeVisible();
-        await page.mouse.move(
-            firstBox.x + firstBox.width / 2,
-            (firstBox.y + firstBox.height + secondBox.y) / 2,
-        );
-        await expect(frame.insertSlot).toBeVisible();
-        await page.mouse.move(
-            secondBox.x + secondBox.width / 2,
-            secondBox.y + secondBox.height - 4,
-        );
-        await expect(frame.insertSlot).toHaveCount(0);
-
-        await page.mouse.move(
-            firstBox.x + firstBox.width / 2,
-            (firstBox.y + firstBox.height + secondBox.y) / 2,
-        );
-        await clickInsertSlotUnderPointer(page, frame);
-        await expect(frame.previewEditor).toBeFocused();
-        await frame.previewEditor.fill('between');
-        await page.keyboard.press('Escape');
-
-        await frame.rawTab.click();
-        await expect(frame.rawTab).toBeChecked();
-        await expect(frame.rawChips).toHaveCount(pair.length);
-        await expect(frame.rawContent).toContainText('between');
-        await frame.previewTab.click();
-        await second.scrollIntoViewIfNeeded();
-        const reopenedBox = (await first.boundingBox())!;
-        await page.mouse.move(
-            reopenedBox.x + reopenedBox.width / 2,
-            reopenedBox.y + 4,
-        );
-        await expect(frame.insertSlot).toBeVisible();
-        const inserted = frame.previewPage.locator('.preview-block', {
-            hasText: 'between',
-        });
-        const insertedBox = (await inserted.boundingBox())!;
-        await page.mouse.move(
-            insertedBox.x + insertedBox.width / 2,
-            insertedBox.y + insertedBox.height / 2,
-        );
-        await expect(frame.insertSlot).toHaveCount(0);
-    });
-
-    test('keeps every media card in Preview when a text block is inserted, typed in and deleted', async ({
-        page,
-        apiAs,
-        uniqueName,
-    }) => {
-        const api = apiAs('trainingDesigner');
-        const files = [
-            ATTACHMENTS.image,
-            ATTACHMENTS.audio,
-            ATTACHMENTS.video,
-            ATTACHMENTS.text,
-        ];
-        const { frame } = await openInfoEditor(
-            page,
-            api,
-            uniqueName('attachments-preview-stable'),
-            `${referencesOf(files)}\n\nClosing text`,
-            files,
-        );
-        await frame.previewTab.click();
-        await page.setViewportSize(WIDE_VIEWPORT);
-        for (const file of files) {
-            await expect(frame.cardOf(file)).toBeVisible();
-        }
-        await expectCardsSettled(frame, files.length);
-
-        const tagCards = () =>
-            frame.cards.evaluateAll((cards) =>
-                cards.forEach((card, index) => {
-                    (card as HTMLElement & { cardTag?: number }).cardTag =
-                        index;
-                }),
+            const firstBox = (await frame.cards.nth(0).boundingBox())!;
+            const secondBox = (await frame.cards.nth(1).boundingBox())!;
+            await page.mouse.move(
+                firstBox.x + firstBox.width / 2,
+                (firstBox.y + firstBox.height + secondBox.y) / 2,
             );
-        const survivingTags = () =>
-            frame.cards.evaluateAll((cards) =>
-                cards.map(
-                    (card) =>
-                        (card as HTMLElement & { cardTag?: number }).cardTag ??
-                        -1,
-                ),
-            );
-        await tagCards();
-        const downloads: string[] = [];
-        page.on('request', (request) => {
-            if (
-                request.url().includes('/materials') ||
-                request.url().includes('attachment')
-            ) {
-                downloads.push(request.url());
-            }
+            await clickInsertSlotUnderPointer(page, frame);
+            await expect(frame.previewEditor).toBeFocused();
+            expect(await survivingTags()).toEqual([0, 1, 2, 3]);
+
+            await frame.previewEditor.fill('abc');
+            await expect(frame.previewEditor).toHaveText('abc');
+            expect(await survivingTags()).toEqual([0, 1, 2, 3]);
+
+            await page.keyboard.press('Escape');
+            expect(await survivingTags()).toEqual([0, 1, 2, 3]);
+
+            await frame.cards.nth(1).focus();
+            await page.keyboard.press('Delete');
+            await expect(frame.cards).toHaveCount(files.length - 1);
+            expect(await survivingTags()).toEqual([0, 2, 3]);
+            expect(downloads).toEqual([]);
         });
 
-        const firstBox = (await frame.cards.nth(0).boundingBox())!;
-        const secondBox = (await frame.cards.nth(1).boundingBox())!;
-        await page.mouse.move(
-            firstBox.x + firstBox.width / 2,
-            (firstBox.y + firstBox.height + secondBox.y) / 2,
-        );
-        await clickInsertSlotUnderPointer(page, frame);
-        await expect(frame.previewEditor).toBeFocused();
-        expect(await survivingTags()).toEqual([0, 1, 2, 3]);
-
-        await frame.previewEditor.fill('abc');
-        await expect(frame.previewEditor).toHaveText('abc');
-        expect(await survivingTags()).toEqual([0, 1, 2, 3]);
-
-        await page.keyboard.press('Escape');
-        expect(await survivingTags()).toEqual([0, 1, 2, 3]);
-
-        await frame.cards.nth(1).focus();
-        await page.keyboard.press('Delete');
-        await expect(frame.cards).toHaveCount(files.length - 1);
-        expect(await survivingTags()).toEqual([0, 2, 3]);
-        expect(downloads).toEqual([]);
-    });
-
-    test('shows a caret in a new Preview text block and takes typing right after the click', async ({
-        page,
-        apiAs,
-        uniqueName,
-    }) => {
-        const api = apiAs('trainingDesigner');
-        const pair = [ATTACHMENTS.image, ATTACHMENTS.audio];
-        const { frame } = await openInfoEditor(
+        test('shows a caret in a new Preview text block and takes typing right after the click', async ({
             page,
-            api,
-            uniqueName('attachments-preview-caret'),
-            referencesOf(pair),
-            pair,
-        );
-        await frame.previewTab.click();
-        await page.setViewportSize(WIDE_VIEWPORT);
-        await expectCardsSettled(frame, pair.length);
+            apiAs,
+            uniqueName,
+        }) => {
+            const api = apiAs('trainingDesigner');
+            const pair = [ATTACHMENTS.image, ATTACHMENTS.audio];
+            const { frame } = await openInfoEditor(
+                page,
+                api,
+                uniqueName('attachments-preview-caret'),
+                referencesOf(pair),
+                pair,
+            );
+            await frame.previewTab.click();
+            await expectCardsSettled(frame, pair.length);
 
-        const firstBox = (await frame.cards.nth(0).boundingBox())!;
-        const secondBox = (await frame.cards.nth(1).boundingBox())!;
-        await page.mouse.move(
-            firstBox.x + firstBox.width / 2,
-            (firstBox.y + firstBox.height + secondBox.y) / 2,
-        );
-        await clickInsertSlotUnderPointer(page, frame);
+            const firstBox = (await frame.cards.nth(0).boundingBox())!;
+            const secondBox = (await frame.cards.nth(1).boundingBox())!;
+            await page.mouse.move(
+                firstBox.x + firstBox.width / 2,
+                (firstBox.y + firstBox.height + secondBox.y) / 2,
+            );
+            await clickInsertSlotUnderPointer(page, frame);
 
-        await expect(frame.previewCaret).toBeVisible();
-        const caretBox = (await frame.previewCaret.boundingBox())!;
-        const scrollerBox = (await frame.previewEditor
-            .locator('xpath=ancestor::*[contains(@class, "cm-scroller")]')
-            .boundingBox())!;
-        expect(caretBox.height).toBeGreaterThan(0);
-        expect(caretBox.x).toBeGreaterThanOrEqual(scrollerBox.x);
-        await page.keyboard.insertText('typed at once');
-        await expect(frame.previewEditor).toHaveText('typed at once');
+            await expect(frame.previewCaret).toBeVisible();
+            const caretBox = (await frame.previewCaret.boundingBox())!;
+            const scrollerBox = (await frame.previewEditor
+                .locator('xpath=ancestor::*[contains(@class, "cm-scroller")]')
+                .boundingBox())!;
+            expect(caretBox.height).toBeGreaterThan(0);
+            expect(caretBox.x).toBeGreaterThanOrEqual(scrollerBox.x);
+            await page.keyboard.insertText('typed at once');
+            await expect(frame.previewEditor).toHaveText('typed at once');
+        });
     });
 
     test('places the caret after a media chip in Raw with one click, opening a blank line when no text follows', async ({
@@ -805,40 +856,80 @@ test.describe('linear-definition.attachments', () => {
         await expectPreviewCards(frame, ATTACHMENT_LIST);
     });
 
-    test('starts an image download from the Download button on an idle image card in Preview', async ({
+    test('loads the media cards in Preview without a click', async ({
         page,
         apiAs,
         uniqueName,
     }) => {
-        await page.route('**/config.json', async (route) => {
-            const response = await route.fetch();
-            const config = await response.json();
-            await route.fulfill({
-                response,
-                json: {
-                    ...config,
-                    attachments: {
-                        ...config.attachments,
-                        autoDownloadMaxSize: '1B',
-                    },
-                },
-            });
-        });
+        const files = [
+            ATTACHMENTS.image,
+            ATTACHMENTS.audio,
+            ATTACHMENTS.video,
+            ATTACHMENTS.text,
+        ];
         const { frame } = await openInfoEditor(
             page,
             apiAs('trainingDesigner'),
-            uniqueName('attachments-image-body-download'),
+            uniqueName('attachments-automatic-download'),
+            referencesOf(files),
+            files,
+        );
+        await frame.previewTab.click();
+        await expect(frame.root.locator(CARD_DOWNLOAD_PENDING)).toHaveCount(0);
+        await expect(
+            frame.cardOf(ATTACHMENTS.image).locator('img.image-picture'),
+        ).toBeVisible();
+        await expect
+            .poll(() =>
+                frame
+                    .cardOf(ATTACHMENTS.image)
+                    .locator('img.image-picture')
+                    .evaluate((image: HTMLImageElement) => image.naturalWidth),
+            )
+            .toBeGreaterThan(0);
+        await expect(frame.cardOf(ATTACHMENTS.video)).toHaveAttribute(
+            'data-state',
+            /^(ready|playing)$/,
+        );
+        await expect(frame.cardOf(ATTACHMENTS.text)).toContainText(
+            'mode: attachment',
+        );
+        await expect(
+            frame
+                .cardOf(ATTACHMENTS.audio)
+                .getByRole('slider', { name: 'Seek' }),
+        ).toBeVisible();
+    });
+
+    test('retries a failed image download from the retry button in Preview', async ({
+        page,
+        apiAs,
+        uniqueName,
+    }) => {
+        const { frame } = await openInfoEditor(
+            page,
+            apiAs('trainingDesigner'),
+            uniqueName('attachments-image-retry'),
             ATTACHMENTS.image.reference,
             [ATTACHMENTS.image],
         );
+        const attachmentRoute = '**/training-definitions/*/attachments/*';
+        await page.route(attachmentRoute, (route) =>
+            route.request().method() === 'GET'
+                ? route.fulfill({ status: 500, body: '' })
+                : route.continue(),
+        );
         await frame.previewTab.click();
         const card = frame.cardOf(ATTACHMENTS.image);
-        await expect(
-            card.getByRole('button', { name: /^Download/ }),
-        ).toBeVisible();
-        await card
-            .getByRole('button', { name: /^Download/ })
-            .click({ timeout: POINTER_ACTION_TIMEOUT_MILLISECONDS });
+        const retry = card.getByRole('button', {
+            name: `Retry ${ATTACHMENTS.image.fileName}`,
+        });
+        await expect(retry).toBeVisible();
+        await expect(card.getByRole('alert')).toContainText('Could not load');
+        await expect(errorDialog(page)).toBeHidden();
+
+        await page.unroute(attachmentRoute);
+        await retry.click();
         await expect
             .poll(() =>
                 card
@@ -847,6 +938,118 @@ test.describe('linear-definition.attachments', () => {
             )
             .toBeGreaterThan(0);
     });
+
+    test('runs at most 2 heavy media downloads at once and starts a light one below in the light slot', async ({
+        page,
+        apiAs,
+        uniqueName,
+    }) => {
+        const heavyImages = distinctImages(MAX_CONCURRENT_HEAVY_DOWNLOADS + 1);
+        const heavyHashes = hashesOf(heavyImages);
+        const light = distinctImages(1, heavyImages.length)[0];
+        const files = [...heavyImages, light];
+        const downloads = await holdDownloads(page, {
+            held: hashesOf(files),
+            heavy: heavyHashes,
+        });
+        const { frame } = await openInfoEditor(
+            page,
+            apiAs('trainingDesigner'),
+            uniqueName('attachments-heavy-cap'),
+            referencesOf(files),
+            files,
+        );
+        await frame.previewTab.click();
+
+        // The third heavy file waits for a shared slot; the light file below it takes the
+        // light slot.
+        await expect
+            .poll(() => [...downloads.requested()].sort(), {
+                timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+            })
+            .toEqual(
+                [
+                    ...heavyHashes.slice(0, MAX_CONCURRENT_HEAVY_DOWNLOADS),
+                    light.hash,
+                ].sort(),
+            );
+        expect(downloads.requested()).not.toContain(
+            heavyHashes[MAX_CONCURRENT_HEAVY_DOWNLOADS],
+        );
+
+        downloads.release(heavyHashes[0]);
+        await expect
+            .poll(() => downloads.requested().at(-1), {
+                timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+            })
+            .toBe(heavyHashes[MAX_CONCURRENT_HEAVY_DOWNLOADS]);
+
+        downloads.releaseAll();
+        await expectImagesLoaded(frame, files.length);
+    });
+
+    for (const kind of ['video', 'audio'] as const) {
+        test(`starts a queued ${kind} download at once from its play toggle and plays it on arrival`, async ({
+            page,
+            apiAs,
+            uniqueName,
+        }) => {
+            const target = ATTACHMENTS[kind];
+            const leading = distinctImages(MAX_CONCURRENT_HEAVY_DOWNLOADS);
+            const files = [...leading, target];
+            const downloads = await holdDownloads(page, {
+                held: hashesOf(files),
+                heavy: hashesOf(files),
+            });
+            const { frame } = await openInfoEditor(
+                page,
+                apiAs('trainingDesigner'),
+                uniqueName(`attachments-play-queued-${kind}`),
+                referencesOf(files),
+                files,
+            );
+            await frame.previewTab.click();
+            await expect
+                .poll(() => [...downloads.requested()].sort(), {
+                    timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+                })
+                .toEqual([...hashesOf(leading)].sort());
+
+            const card = frame.cardOf(target);
+            // Two held heavy downloads fill both shared slots, so the queue cannot start the
+            // heavy target; only the click can.
+            await expect(card).toHaveAttribute('data-state', 'not-loaded');
+            await card
+                .getByRole('button', { name: `Play ${target.fileName}` })
+                .click();
+            await expect(card).toHaveAttribute('data-state', 'downloading');
+            await expect
+                .poll(downloads.requested, {
+                    timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+                })
+                .toContain(target.hash);
+
+            downloads.release(target.hash);
+            await expect(card).toHaveAttribute('data-state', 'playing', {
+                timeout: QUEUE_TURN_TIMEOUT_MILLISECONDS,
+            });
+            if (kind === 'video') {
+                await expect
+                    .poll(() =>
+                        card
+                            .locator('video')
+                            .evaluate(
+                                (video: HTMLVideoElement) => !video.paused,
+                            ),
+                    )
+                    .toBe(true);
+            }
+            expect(
+                downloads.requested().filter((hash) => hash === target.hash),
+            ).toHaveLength(1);
+            downloads.releaseAll();
+        });
+    }
 
     test.describe('failed download', () => {
         async function openFailingDownload(
@@ -906,6 +1109,8 @@ test.describe('linear-definition.attachments', () => {
                 uniqueName('attachments-pointer-download'),
             );
             await expect(download).toBeEnabled();
+            await download.scrollIntoViewIfNeeded();
+            await expect(download).toBeInViewport();
             await download.click({
                 timeout: POINTER_ACTION_TIMEOUT_MILLISECONDS,
             });
@@ -915,119 +1120,133 @@ test.describe('linear-definition.attachments', () => {
         });
     });
 
-    test('checks the layout of the markdown editor frame', async ({
-        page,
-        apiAs,
-        uniqueName,
-    }) => {
-        test.slow();
-        const { frame, editor } = await openInfoEditor(
+    test.describe('editor frame layout', () => {
+        test.use({ viewport: WIDE_VIEWPORT });
+
+        test('checks the layout of the markdown editor frame', async ({
             page,
-            apiAs('trainingDesigner'),
-            uniqueName('attachments-layout'),
-            'Intro',
-        );
-        const expandDialog = page
-            .getByRole('dialog')
-            .filter({ has: page.locator('crczp-markdown-editor-frame') });
-        const reloadAtViewport = async (viewport: {
-            width: number;
-            height: number;
-        }): Promise<MarkdownEditorFrame> => {
-            await page.setViewportSize(viewport);
-            await page.reload();
-            await editor.openLevel(0);
-            const reloaded = frameOf(editor);
-            await reloaded.rawTab.click();
-            await expect(reloaded.rawTab).toBeChecked();
-            return reloaded;
-        };
-
-        await test.step('offers a visible close control in the expand modal', async () => {
-            await frame.expandButton.click();
-            const close = expandDialog.getByRole('button', { name: /close/i });
-            await expect.soft(close, 'close control').toBeVisible();
-            await close.click();
-            await expect.soft(expandDialog, 'expand modal').toBeHidden();
-        });
-
-        await test.step('switches the expand modal with the editor and remembers the view after a reload', async () => {
-            await frame.previewTab.click();
-            await frame.expandButton.click();
-            const expanded = new MarkdownEditorFrame(
-                expandDialog.locator('crczp-markdown-editor-frame'),
+            apiAs,
+            uniqueName,
+        }) => {
+            test.slow();
+            const { frame, editor } = await openInfoEditor(
+                page,
+                apiAs('trainingDesigner'),
+                uniqueName('attachments-layout'),
+                'Intro',
             );
-            await expect.soft(expanded.previewTab, 'modal view').toBeChecked();
+            const expandDialog = page
+                .getByRole('dialog')
+                .filter({ has: page.locator('crczp-markdown-editor-frame') });
+            const reloadAtViewport = async (viewport: {
+                width: number;
+                height: number;
+            }): Promise<MarkdownEditorFrame> => {
+                await page.setViewportSize(viewport);
+                await page.reload();
+                await editor.openLevel(0);
+                const reloaded = frameOf(editor);
+                await reloaded.rawTab.click();
+                await expect(reloaded.rawTab).toBeChecked();
+                return reloaded;
+            };
 
-            await expanded.rawTab.click();
-            await page.keyboard.press('Escape');
-            await expect.soft(expandDialog, 'expand modal').toBeHidden();
-            await expect.soft(frame.rawTab, 'editor view').toBeChecked();
-
-            await frame.previewTab.click();
-            await page.reload();
-            const reloaded = new DefinitionEditorPage(page);
-            await reloaded.openLevel(0);
-            await expect
-                .soft(frameOf(reloaded).previewTab, 'remembered view')
-                .toBeChecked();
-        });
-
-        for (const viewport of [
-            DEFAULT_VIEWPORT,
-            WIDE_VIEWPORT,
-            NARROW_VIEWPORT,
-        ]) {
-            await test.step(`lays the header strip out for its own width at a ${viewport.width} px viewport`, async () => {
-                await expectStripLayout(await reloadAtViewport(viewport));
+            await test.step('offers a visible close control in the expand modal', async () => {
+                await frame.expandButton.click();
+                const close = expandDialog.getByRole('button', {
+                    name: /close/i,
+                });
+                await expect.soft(close, 'close control').toBeVisible();
+                await close.click();
+                await expect.soft(expandDialog, 'expand modal').toBeHidden();
             });
-        }
 
-        await test.step('resizes the Preview symmetrically when a hairline is dragged with the pointer', async () => {
-            const reloaded = await reloadAtViewport(DEFAULT_VIEWPORT);
-            await reloaded.previewTab.click();
-            await expect.soft(reloaded.hairlines, 'hairlines').toHaveCount(2);
-            await reloaded.hairlines.first().scrollIntoViewIfNeeded();
-            const before = (await reloaded.previewPage.boundingBox())!;
-            const handle = (await reloaded.hairlines.first().boundingBox())!;
-            const x = handle.x + handle.width / 2;
-            const y = handle.y + handle.height / 2;
-            await page.mouse.move(x, y);
-            await page.mouse.down();
-            await page.mouse.move(x + HAIRLINE_DRAG_PIXELS, y, { steps: 8 });
-            await page.mouse.up();
-            const after = (await reloaded.previewPage.boundingBox())!;
-
-            expect
-                .soft(after.width, 'Preview width after the drag')
-                .toBeLessThan(before.width);
-            expect
-                .soft(after.x - before.x, 'left shift of the Preview')
-                .toBeCloseTo(
-                    before.x + before.width - (after.x + after.width),
-                    -1,
+            await test.step('switches the expand modal with the editor and remembers the view after a reload', async () => {
+                await frame.previewTab.click();
+                await frame.expandButton.click();
+                const expanded = new MarkdownEditorFrame(
+                    expandDialog.locator('crczp-markdown-editor-frame'),
                 );
-        });
+                await expect
+                    .soft(expanded.previewTab, 'modal view')
+                    .toBeChecked();
 
-        await test.step('keeps edits made in the expand modal in the form', async () => {
-            const reloaded = await reloadAtViewport(DEFAULT_VIEWPORT);
-            await reloaded.expandButton.click();
-            await expect.soft(expandDialog, 'expand modal').toBeVisible();
-            const expanded = new MarkdownEditorFrame(
-                expandDialog.locator('crczp-markdown-editor-frame'),
-            );
-            await expect
-                .soft(expanded.materialsToggle, 'materials toggle')
-                .toBeVisible();
-            await expanded.rawContent.click();
-            await page.keyboard.press('Control+End');
-            await page.keyboard.type(' expanded edit');
-            await page.keyboard.press('Escape');
+                await expanded.rawTab.click();
+                await page.keyboard.press('Escape');
+                await expect.soft(expandDialog, 'expand modal').toBeHidden();
+                await expect.soft(frame.rawTab, 'editor view').toBeChecked();
 
-            await expect.soft(expandDialog, 'expand modal').toBeHidden();
-            await expect
-                .soft(reloaded.rawContent, 'raw content')
-                .toContainText('expanded edit');
+                await frame.previewTab.click();
+                await page.reload();
+                const reloaded = new DefinitionEditorPage(page);
+                await reloaded.openLevel(0);
+                await expect
+                    .soft(frameOf(reloaded).previewTab, 'remembered view')
+                    .toBeChecked();
+            });
+
+            for (const viewport of [
+                DEFAULT_VIEWPORT,
+                WIDE_VIEWPORT,
+                NARROW_VIEWPORT,
+            ]) {
+                await test.step(`lays the header strip out for its own width at a ${viewport.width} px viewport`, async () => {
+                    await expectStripLayout(await reloadAtViewport(viewport));
+                });
+            }
+
+            await test.step('resizes the Preview symmetrically when a hairline is dragged with the pointer', async () => {
+                const reloaded = await reloadAtViewport(DEFAULT_VIEWPORT);
+                await reloaded.previewTab.click();
+                await expect
+                    .soft(reloaded.hairlines, 'hairlines')
+                    .toHaveCount(2);
+                await reloaded.hairlines.first().scrollIntoViewIfNeeded();
+                const before = (await reloaded.previewPage.boundingBox())!;
+                const handle = (await reloaded.hairlines
+                    .first()
+                    .boundingBox())!;
+                const x = handle.x + handle.width / 2;
+                const y = handle.y + handle.height / 2;
+                await page.mouse.move(x, y);
+                await page.mouse.down();
+                await page.mouse.move(x + HAIRLINE_DRAG_PIXELS, y, {
+                    steps: 8,
+                });
+                await page.mouse.up();
+                const after = (await reloaded.previewPage.boundingBox())!;
+
+                expect
+                    .soft(after.width, 'Preview width after the drag')
+                    .toBeLessThan(before.width);
+                expect
+                    .soft(after.x - before.x, 'left shift of the Preview')
+                    .toBeCloseTo(
+                        before.x + before.width - (after.x + after.width),
+                        -1,
+                    );
+            });
+
+            await test.step('keeps edits made in the expand modal in the form', async () => {
+                const reloaded = await reloadAtViewport(DEFAULT_VIEWPORT);
+                await reloaded.expandButton.click();
+                await expect.soft(expandDialog, 'expand modal').toBeVisible();
+                const expanded = new MarkdownEditorFrame(
+                    expandDialog.locator('crczp-markdown-editor-frame'),
+                );
+                await expect
+                    .soft(expanded.materialsToggle, 'materials toggle')
+                    .toBeVisible();
+                await expanded.rawContent.click();
+                await page.keyboard.press('Control+End');
+                await page.keyboard.type(' expanded edit');
+                await page.keyboard.press('Escape');
+
+                await expect.soft(expandDialog, 'expand modal').toBeHidden();
+                await expect
+                    .soft(reloaded.rawContent, 'raw content')
+                    .toContainText('expanded edit');
+            });
         });
     });
 });
