@@ -5,8 +5,9 @@ import { MicroserviceApi } from '@crczp/user-and-group-api';
 import { Microservice } from '@crczp/user-and-group-model';
 import { MicroserviceEditControlsComponent } from './microservice-edit-controls/microservice-edit-controls.component';
 import { MicroserviceEditComponent } from './microservice-edit/microservice-edit.component';
-import { ErrorHandlerService, NotificationService, UnsavedChangesTracker } from '@crczp/utils';
+import { NotificationService, UnsavedChangesTracker } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
+import { withErrorTitle } from '@crczp/api-common';
 
 /**
  * Main smart component of microservice-registration state page
@@ -36,7 +37,6 @@ export class MicroserviceEditOverviewComponent {
     private api = inject(MicroserviceApi);
     private router = inject(Router);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private destroyRef = inject(DestroyRef);
 
     /**
@@ -64,6 +64,7 @@ export class MicroserviceEditOverviewComponent {
         this.api
             .create(this.microservice)
             .pipe(
+                withErrorTitle('Creating microservice-registration'),
                 this.unsavedChanges.clearOnSuccess('microservice'),
                 takeUntilDestroyed(this.destroyRef),
             )
@@ -77,11 +78,6 @@ export class MicroserviceEditOverviewComponent {
                         'Microservice was created'
                     );
                 },
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Creating microservice-registration'
-                    ),
             });
     }
 }

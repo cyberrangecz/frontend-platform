@@ -6,8 +6,8 @@ import { SentinelUserAssignService } from '@sentinel/components/user-assign';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
 import { UserNameFilters } from '@crczp/training-agenda/internal';
-import { ErrorHandlerService, InjectionTokens } from '@crczp/utils';
-import { createPaginatedResource, INFINITE_PAGE_SIZE, OffsetPaginatedResource } from '@crczp/api-common';
+import { InjectionTokens } from '@crczp/utils';
+import { createPaginatedResource, INFINITE_PAGE_SIZE, OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Organizer implementation of UserAssignService from user assign library.
@@ -17,7 +17,6 @@ import { createPaginatedResource, INFINITE_PAGE_SIZE, OffsetPaginatedResource } 
 export class OrganizersAssignService extends SentinelUserAssignService {
     private trainingType = inject(InjectionTokens.TrainingType);
     private userApi = inject(UserApi);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastAssignedPagination: OffsetPaginationEvent<UserRefSort>;
     private lastAssignedFilter: string;
@@ -74,16 +73,13 @@ export class OrganizersAssignService extends SentinelUserAssignService {
                 UserNameFilters.create(filter),
             )
             .pipe(
+                withErrorTitle('Fetching organizers'),
                 tap(
                     (paginatedUsers) => {
                         this.assignedUsersSubject.next(paginatedUsers);
                         this.isLoadingAssignedSubject.next(false);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching organizers',
-                        );
+                    () => {
                         this.isLoadingAssignedSubject.next(false);
                         this.hasErrorSubject$.next(true);
                     },
@@ -111,15 +107,7 @@ export class OrganizersAssignService extends SentinelUserAssignService {
                 },
                 UserNameFilters.create(filter),
             )
-            .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching organizers',
-                        ),
-                }),
-            );
+            .pipe(withErrorTitle('Fetching organizers'));
     }
 
     /**
@@ -158,13 +146,7 @@ export class OrganizersAssignService extends SentinelUserAssignService {
                 removals.map((user) => user.id),
             )
             .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Updating organizers',
-                        ),
-                }),
+                withErrorTitle('Updating organizers'),
                 switchMap(() =>
                     this.getAssigned(
                         resourceId,
@@ -185,13 +167,9 @@ export class OrganizersAssignService extends SentinelUserAssignService {
                 [],
             )
             .pipe(
+                withErrorTitle('Assigning organizers to training instance'),
                 tap(
                     () => this.clearSelectedUsersToAssign(),
-                    (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Assigning organizers to training instance',
-                        ),
                 ),
                 switchMap(() =>
                     this.getAssigned(
@@ -214,13 +192,9 @@ export class OrganizersAssignService extends SentinelUserAssignService {
                 userIds,
             )
             .pipe(
+                withErrorTitle('Deleting organizers from training instance'),
                 tap(
                     () => this.clearSelectedAssignedUsers(),
-                    (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Deleting organizers from training instance',
-                        ),
                 ),
                 switchMap(() =>
                     this.getAssigned(

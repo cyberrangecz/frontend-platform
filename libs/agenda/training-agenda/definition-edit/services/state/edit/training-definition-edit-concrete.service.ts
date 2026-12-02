@@ -8,7 +8,8 @@ import { TrainingDefinitionChangeEvent } from '../../../model/events/training-de
 import { TrainingDefinitionEditService } from './training-definition-edit.service';
 import { LevelEditService } from '../level/level-edit.service';
 import { createDefaultLevels } from '../level/new-level.factory';
-import { ErrorHandlerService, LoadingTracker, NotificationService } from '@crczp/utils';
+import { LoadingTracker, NotificationService } from '@crczp/utils';
+import { withErrorTitle } from '@crczp/api-common';
 
 /**
  * Service handling editing of training definition and related operations.
@@ -18,7 +19,6 @@ import { ErrorHandlerService, LoadingTracker, NotificationService } from '@crczp
 @Injectable()
 export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEditService {
     private api = inject(LinearTrainingDefinitionApi);
-    private errorHandler = inject(ErrorHandlerService);
     private notificationService = inject(NotificationService);
     private levelEditService = inject(LevelEditService);
     private injector = inject(Injector);
@@ -76,6 +76,7 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
         definition.materials = this.materials().materialsToSave();
         return this.loadingTracker.trackRequest(() =>
             this.api.update(definition, this.materials().pendingUploads()).pipe(
+                withErrorTitle('Saving training definition'),
                 tap({
                     next: (saved) => {
                         this.notificationService.emit(
@@ -84,11 +85,6 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
                         );
                         this.onSaved(saved);
                     },
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Saving training definition',
-                        ),
                 }),
                 map(() => null),
             ),
@@ -103,6 +99,7 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
         definition.materials = this.materials().materialsToSave();
         return this.loadingTracker.trackRequest(() =>
             this.api.create(definition, this.materials().pendingUploads()).pipe(
+                withErrorTitle('Creating training definition'),
                 tap({
                     next: (created) => {
                         this.notificationService.emit(
@@ -111,11 +108,6 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
                         );
                         this.onSaved(created);
                     },
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Creating training definition',
-                        ),
                 }),
                 map((created) => created.id),
             ),

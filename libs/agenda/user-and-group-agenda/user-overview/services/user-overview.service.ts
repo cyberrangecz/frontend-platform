@@ -11,10 +11,10 @@ import { User } from '@crczp/user-and-group-model';
 import { EMPTY, from, Observable, of } from 'rxjs';
 import { catchError, concatMap, map, switchMap, take, tap, toArray } from 'rxjs/operators';
 import { SelectablePaginatedService, UserFilter } from '@crczp/user-and-group-agenda/internal';
-import { ErrorHandlerService, FileUploadProgressService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { FileUploadProgressService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { FileUploadDialog, FileUploadDialogConfig } from '@crczp/components';
 import { UsersImportPreview } from '../import-preview/users-import-preview';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -27,7 +27,6 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
     private fileUploadProgressService = inject(FileUploadProgressService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPagination: OffsetPaginationEvent<UserSort>;
     private lastFilter: string;
@@ -55,12 +54,12 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
         this.clearSelection();
         return this.loadingTracker.trackRequest(() =>
             this.api.getAll(pagination, filters).pipe(
+                withErrorTitle('Fetching users'),
                 tap(
                     (users) => {
                         this.resourceSubject$.next(users);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(err, 'Fetching users');
+                    () => {
                         this.hasErrorSubject$.next(true);
                     },
                 ),
@@ -75,13 +74,10 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
     get(userId: number): Observable<User> {
         this.hasErrorSubject$.next(false);
         return this.api.get(userId).pipe(
+            withErrorTitle(`Fetching user with id: ${userId}`),
             tap(
                 (_) => _,
-                (err) => {
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Fetching user with id: ${userId}`,
-                    );
+                () => {
                     this.hasErrorSubject$.next(true);
                 },
             ),
@@ -113,15 +109,9 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
      * Gets OIDC users info
      */
     getLocalOIDCUsers(): Observable<any> {
-        return this.api.getLocalOIDCUsers().pipe(
-            tap({
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Downloading OIDC users info',
-                    ),
-            }),
-        );
+        return this.api
+            .getLocalOIDCUsers()
+            .pipe(withErrorTitle('Downloading OIDC users info'));
     }
 
     /**
@@ -160,12 +150,9 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
 
     private importFile(file: File): Observable<boolean> {
         return this.api.importUsers(file).pipe(
+            withErrorTitle(`Importing users from ${file.name}`),
             map(() => true),
-            catchError((err) => {
-                this.errorHandler.emitAPIError(
-                    err,
-                    `Importing users from ${file.name}`,
-                );
+            catchError(() => {
                 return of(false);
             }),
         );
@@ -208,6 +195,7 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
     private callApiToDelete(users: User[]): Observable<any> {
         const ids = users.map((user) => user.id);
         return this.api.deleteMultiple(ids).pipe(
+            withErrorTitle('Deleting user'),
             tap(
                 () => {
                     this.clearSelection();
@@ -216,8 +204,7 @@ export class UserOverviewService extends SelectablePaginatedService<User> {
                         'Selected users were deleted',
                     );
                 },
-                (err) => {
-                    this.errorHandler.emitAPIError(err, 'Deleting user');
+                () => {
                     this.hasErrorSubject$.next(true);
                 },
             ),

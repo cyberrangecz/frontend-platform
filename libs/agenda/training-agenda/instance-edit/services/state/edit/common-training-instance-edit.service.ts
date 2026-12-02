@@ -5,10 +5,10 @@ import { BehaviorSubject, concat, forkJoin, from, Observable, Subject, timer } f
 import { filter, map, switchMap, tap, toArray } from 'rxjs/operators';
 import { OffsetPaginationEvent } from '@crczp/utils';
 import { Pool, SandboxDefinition } from '@crczp/sandbox-model';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { LinearTrainingDefinitionApi, LinearTrainingInstanceApi, TrainingDefinitionSort } from '@crczp/training-api';
 import { CommonTrainingInstanceSnapshotService } from './common-training-instance-snapshot.service';
-import { createPaginatedResource, INFINITE_PAGE_SIZE, OffsetPaginatedResource, QueryParam } from '@crczp/api-common';
+import { createPaginatedResource, INFINITE_PAGE_SIZE, OffsetPaginatedResource, QueryParam, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of layer between component and API service.
@@ -69,7 +69,6 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
         private poolApi: PoolApi,
         private sandboxDefinitionApi: SandboxDefinitionApi,
         private router: Router,
-        private errorHandler: ErrorHandlerService,
         private notificationService: NotificationService,
         private config: PortalConfig,
         private buildInstanceEditUrl: (id: number) => string,
@@ -114,6 +113,7 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
                 new QueryParam('state', stateFilter),
             ])
             .pipe(
+                withErrorTitle('Fetching available training definitions'),
                 tap(
                     (definitions) => {
                         if (stateFilter === 'RELEASED') {
@@ -126,11 +126,6 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
                             );
                         }
                     },
-                    (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching available training definitions',
-                        ),
                 ),
             );
     }
@@ -139,15 +134,11 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
         offsetPaginationEvent: OffsetPaginationEvent<PoolSort>,
     ): Observable<OffsetPaginatedResource<Pool>> {
         return this.poolApi.getPools(offsetPaginationEvent).pipe(
+            withErrorTitle('Fetching available pools'),
             tap(
                 (pools) => {
                     this.poolsSubject$.next(pools);
                 },
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Fetching available pools',
-                    ),
             ),
         );
     }
@@ -156,15 +147,11 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
         offsetPaginationEvent: OffsetPaginationEvent<SandboxDefinitionSort>,
     ): Observable<OffsetPaginatedResource<SandboxDefinition>> {
         return this.sandboxDefinitionApi.getAll(offsetPaginationEvent).pipe(
+            withErrorTitle('Fetching available sandbox definitions'),
             tap(
                 (sandboxDefinitions) => {
                     this.sandboxDefinitionsSubject$.next(sandboxDefinitions);
                 },
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Fetching available sandbox definitions',
-                    ),
             ),
         );
     }
@@ -189,6 +176,7 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
         }
         return this.loadingTracker.trackRequest(() =>
             this.trainingInstanceApi.create(this.editedSnapshot).pipe(
+                withErrorTitle('Creating training instance'),
                 map((ti) => ti.id),
                 tap(
                     (id) => {
@@ -199,11 +187,6 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
                         );
                         this.onSaved();
                     },
-                    (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Creating training instance',
-                        ),
                 ),
             ),
         );
@@ -247,21 +230,14 @@ export abstract class CommonTrainingInstanceEditService extends CommonTrainingIn
         return this.loadingTracker.trackRequest(() =>
             concat(
                 this.trainingInstanceApi.update(this.editedSnapshot).pipe(
-                    tap(
-                        () => {
-                            this.notificationService.emit(
-                                'success',
-                                'Training instance was successfully saved',
-                            );
-                            this.onSaved();
-                        },
-                        (err) => {
-                            this.errorHandler.emitAPIError(
-                                err,
-                                'Editing training instance',
-                            );
-                        },
-                    ),
+                    withErrorTitle('Editing training instance'),
+                    tap(() => {
+                        this.notificationService.emit(
+                            'success',
+                            'Training instance was successfully saved',
+                        );
+                        this.onSaved();
+                    }),
                 ),
                 forkJoin(observables)
             ).pipe(toArray(), map(() => void 0)),

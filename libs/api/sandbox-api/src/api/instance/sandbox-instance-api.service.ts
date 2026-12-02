@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { ResponseHeaderContentDispositionReader } from '@sentinel/common';
 import { saveAs } from 'file-saver';
@@ -25,7 +25,9 @@ import {
     handleJsonError,
     OffsetPaginatedResource,
     PaginationMapper,
-    ParamsBuilder
+    ParamsBuilder,
+    backgroundRequestContext,
+    SKIPPED_ERROR_CODES,
 } from '@crczp/api-common';
 import { PoolLockSort, SandboxInstanceSort } from '../sorts';
 
@@ -55,16 +57,19 @@ export class SandboxInstanceApi {
      * Sends http request to retrieve all sandbox instances of pool on specified page of a pagination
      * @param poolId id of the associated pool
      * @param pagination requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     getSandboxes(
         poolId: number,
         pagination: OffsetPaginationEvent<SandboxInstanceSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<SandboxInstance>> {
         return this.http
             .get<DjangoResourceDTO<SandboxInstanceDTO>>(
                 `${this.poolsEndpointUri}/${poolId}/${this.sandboxInstancesUriExtension}`,
                 {
                     params: ParamsBuilder.djangoPaginationParams(pagination),
+                    context: backgroundRequestContext(background),
                 },
             )
             .pipe(
@@ -81,11 +86,21 @@ export class SandboxInstanceApi {
     /**
      * Sends http request to retrieve sandbox instance by id
      * @param sandboxUuid id of the sandbox instance
+     * @param expectedErrors HTTP status codes the caller handles itself, left unreported
      */
-    getSandbox(sandboxUuid: string): Observable<SandboxInstance> {
+    getSandbox(
+        sandboxUuid: string,
+        expectedErrors: number[] = [],
+    ): Observable<SandboxInstance> {
         return this.http
             .get<SandboxInstanceDTO>(
                 `${this.sandboxEndpointUri}/${sandboxUuid}`,
+                {
+                    context: new HttpContext().set(
+                        SKIPPED_ERROR_CODES,
+                        expectedErrors,
+                    ),
+                },
             )
             .pipe(map((response) => SandboxInstanceMapper.fromDTO(response)));
     }

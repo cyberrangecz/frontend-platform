@@ -21,6 +21,7 @@ import { Observable, of } from 'rxjs';
 import { RoutingUtils } from '../../utils';
 import { CommonResolverHelperService } from '../common-resolver-helper-service';
 import { Routing } from '../../routing-namespace';
+import { withErrorTitle } from '@crczp/api-common';
 
 @Injectable({
     providedIn: 'root',
@@ -28,6 +29,10 @@ import { Routing } from '../../routing-namespace';
 export class TrainingResolverHelperService extends CommonResolverHelperService {
     /** Query parameter of the run overview that says why the trainee waits for their sandbox */
     public static readonly SANDBOX_WAIT_PARAM = 'sandbox';
+    /** Query parameter naming the training instance whose sandbox blocks the trainee */
+    public static readonly BLOCKING_INSTANCE_PARAM = 'blockedBy';
+    /** Query parameter with the state of the sandbox that blocks the trainee */
+    public static readonly BLOCKING_STATE_PARAM = 'blockedState';
 
     private readonly linearDefinitionApi = inject(LinearTrainingDefinitionApi);
     private readonly linearInstanceApi = inject(LinearTrainingInstanceApi);
@@ -63,11 +68,9 @@ export class TrainingResolverHelperService extends CommonResolverHelperService {
         }
 
         return this.linearDefinitionApi.get(definitionId).pipe(
+            withErrorTitle('Resolving training definition'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving training definition');
-                return of(null);
-            }),
+            catchError(() => of(null)),
         );
     }
 
@@ -81,11 +84,9 @@ export class TrainingResolverHelperService extends CommonResolverHelperService {
         }
 
         return this.linearInstanceApi.get(instanceId).pipe(
+            withErrorTitle('Resolving training instance'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving training instance');
-                return of(null);
-            }),
+            catchError(() => of(null)),
         );
     }
 
@@ -93,12 +94,10 @@ export class TrainingResolverHelperService extends CommonResolverHelperService {
         runId: number,
     ): Observable<AccessTrainingRunInfo | RedirectCommand> {
         return this.linearRunApi.resume(runId).pipe(
+            withErrorTitle('Accessing training run'),
             take(1),
-            map((runInfo) => this.redirectWhileWaitingForSandbox(runInfo)),
-            catchError((err) => {
-                this.emitApiError(err, 'Accessing training run');
-                return of(new RedirectCommand(this.runOverviewUrl()));
-            }),
+            map((runInfo) => this.redirectWhenNotEnterable(runInfo)),
+            catchError(() => of(new RedirectCommand(this.runOverviewUrl()))),
         );
     }
 
@@ -106,30 +105,43 @@ export class TrainingResolverHelperService extends CommonResolverHelperService {
         runToken: string,
     ): Observable<AccessTrainingRunInfo | RedirectCommand> {
         return this.linearRunApi.access(runToken).pipe(
+            withErrorTitle('Accessing training run'),
             take(1),
-            map((runInfo) => this.redirectWhileWaitingForSandbox(runInfo)),
-            catchError((err) => {
-                this.emitApiError(err, 'Accessing training run');
-                return of(new RedirectCommand(this.runOverviewUrl()));
-            }),
+            map((runInfo) => this.redirectWhenNotEnterable(runInfo)),
+            catchError(() => of(new RedirectCommand(this.runOverviewUrl()))),
         );
     }
 
     /**
-     * Sends the trainee back to the run overview while the run waits for the sandbox they allocate
-     * for themselves, telling the overview why.
+     * Sends the trainee to the results of a run they already completed, or back to the run
+     * overview while the run waits for the sandbox they allocate for themselves, telling the
+     * overview why.
      */
-    private redirectWhileWaitingForSandbox(
+    private redirectWhenNotEnterable(
         runInfo: AccessTrainingRunInfo,
     ): AccessTrainingRunInfo | RedirectCommand {
+        if (runInfo.runCompleted) {
+            return new RedirectCommand(
+                this.router.createUrlTree([
+                    Routing.RouteBuilder.run.linear
+                        .runId(runInfo.trainingRunId)
+                        .results.build(),
+                ]),
+            );
+        }
         if (!runInfo.waitingForSandbox) {
             return runInfo;
         }
+        const blockingSandbox = runInfo.blockingSandbox;
         return new RedirectCommand(
             this.router.createUrlTree([Routing.RouteBuilder.run.build()], {
                 queryParams: {
                     [TrainingResolverHelperService.SANDBOX_WAIT_PARAM]:
                         runInfo.sandboxWaitReason,
+                    [TrainingResolverHelperService.BLOCKING_INSTANCE_PARAM]:
+                        blockingSandbox?.trainingInstanceTitle,
+                    [TrainingResolverHelperService.BLOCKING_STATE_PARAM]:
+                        blockingSandbox?.state,
                 },
             }),
         );

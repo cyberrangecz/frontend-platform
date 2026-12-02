@@ -5,14 +5,15 @@ import { Router } from '@angular/router';
 import {
     CrczpOffsetElementsPaginatedService,
     createInfinitePaginationEvent,
-    OffsetPaginatedResource
+    OffsetPaginatedResource,
+    withErrorTitle,
 } from '@crczp/api-common';
 import { Routing } from '@crczp/routing-commons';
 import { PoolApi } from '@crczp/sandbox-api';
 import { Pool, SandboxInstance } from '@crczp/sandbox-model';
 import { LinearTrainingInstanceApi, TrainingInstanceSort } from '@crczp/training-api';
 import { TrainingInstance } from '@crczp/training-model';
-import { ErrorHandlerService, LoadingTracker, NotificationService, OffsetPaginationEvent, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, OffsetPaginationEvent, PortalConfig } from '@crczp/utils';
 import {
     SentinelConfirmationDialogComponent,
     SentinelConfirmationDialogConfig,
@@ -41,7 +42,6 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
     private poolApi = inject(PoolApi);
     private router = inject(Router);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private scoreCsvExport = inject(ScoreCsvExportService);
 
     private lastPagination: OffsetPaginationEvent<TrainingInstanceSort>;
@@ -65,16 +65,13 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
         const filters = filter ? [new TrainingInstanceFilter(filter)] : [];
         return this.loadingTracker.trackRequest(() =>
             this.trainingInstanceApi.getAll(pagination, filters).pipe(
+                withErrorTitle('Fetching training instances'),
                 tap(
                     (resource) => {
                         this.resourceSubject$.next(resource);
                     },
-                    (err) => {
+                    () => {
                         this.hasErrorSubject$.next(true);
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching training instances',
-                        );
                     },
                 ),
             ),
@@ -94,15 +91,9 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
     }
 
     download(id: number): Observable<boolean> {
-        return this.trainingInstanceApi.archive(id).pipe(
-            tap({
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Downloading training instance',
-                    ),
-            }),
-        );
+        return this.trainingInstanceApi
+            .archive(id)
+            .pipe(withErrorTitle('Downloading training instance'));
     }
 
     /**
@@ -200,9 +191,9 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
 
     getSshAccess(poolId: number): Observable<boolean> {
         return this.poolApi.getManagementSshAccess(poolId).pipe(
+            withErrorTitle('Management SSH Access'),
             takeUntilDestroyed(this.destroyRef),
-            catchError((err) => {
-                this.errorHandler.emitAPIError(err, 'Management SSH Access');
+            catchError(() => {
                 return EMPTY;
             }),
         );
@@ -251,6 +242,7 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
         return this.trainingInstanceApi
             .delete(trainingInstance.id, false, [409])
             .pipe(
+                withErrorTitle('Deleting training instance'),
                 takeUntilDestroyed(this.destroyRef),
                 tap(() =>
                     this.notificationService.emit(
@@ -270,10 +262,7 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
                             ),
                         );
                     }
-                    return this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting training instance',
-                    );
+                    return of(false);
                 }),
                 switchMap(() =>
                     this.getAll(this.lastPagination, this.lastFilter),
@@ -283,17 +272,13 @@ export class TrainingInstanceOverviewService extends CrczpOffsetElementsPaginate
 
     private forceDelete(id: number): Observable<any> {
         return this.trainingInstanceApi.delete(id, true).pipe(
+            withErrorTitle('Force deleting training instance'),
             takeUntilDestroyed(this.destroyRef),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Training instance was successfully deleted',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Force deleting training instance',
                     ),
             ),
         );

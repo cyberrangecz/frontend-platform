@@ -20,6 +20,7 @@ import {
     OffsetPaginatedResource,
     PaginationMapper,
     ParamsBuilder,
+    backgroundRequestContext,
 } from '@crczp/api-common';
 import { AnsibleAllocationStageDTO } from '../../dto/sandbox-instance/stages/ansible-allocation-stage-dto';
 import { TerraformAllocationStageDTO } from '../../dto/sandbox-instance/stages/terraform-allocation-stage-dto';
@@ -75,10 +76,12 @@ export class AllocationRequestsApi {
      */
     getNetworkingAnsibleStage(
         requestId: number,
+        background = false,
     ): Observable<NetworkingAnsibleAllocationStage> {
         return this.http
             .get<AnsibleAllocationStageDTO>(
                 `${this.apiUrl}/${requestId}/${this.stagesUriExtension}/networking-ansible`,
+                { context: backgroundRequestContext(background) },
             )
             .pipe(
                 map((resp) =>
@@ -118,10 +121,12 @@ export class AllocationRequestsApi {
      */
     getUserAnsibleStage(
         requestId: number,
+        background = false,
     ): Observable<UserAnsibleAllocationStage> {
         return this.http
             .get<AnsibleAllocationStageDTO>(
                 `${this.apiUrl}/${requestId}/${this.stagesUriExtension}/user-ansible`,
+                { context: backgroundRequestContext(background) },
             )
             .pipe(
                 map((resp) =>
@@ -134,10 +139,14 @@ export class AllocationRequestsApi {
      * Sends http request to retrieve a terraform stage associated with the request id
      * @param requestId id of the request associated with the terraform stage
      */
-    getTerraformStage(requestId: number): Observable<TerraformAllocationStage> {
+    getTerraformStage(
+        requestId: number,
+        background = false,
+    ): Observable<TerraformAllocationStage> {
         return this.http
             .get<TerraformAllocationStageDTO>(
                 `${this.apiUrl}/${requestId}/${this.stagesUriExtension}/terraform`,
+                { context: backgroundRequestContext(background) },
             )
             .pipe(
                 map((resp) =>

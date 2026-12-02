@@ -8,6 +8,7 @@ import { map, switchMap, tap } from 'rxjs/operators';
 import { SandboxDefinitionEditService } from './sandbox-definition-edit.service';
 import { ErrorHandlerService, NotificationService } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
+import { withErrorTitle } from '@crczp/api-common';
 
 /** Status the sandbox backend answers with when it cannot read the requested repository. */
 const UNPROCESSABLE_REPOSITORY_STATUS = 422;
@@ -37,6 +38,7 @@ export class SandboxDefinitionEditConcreteService extends SandboxDefinitionEditS
             return this.api
                 .create(sandboxDefinition, [UNPROCESSABLE_REPOSITORY_STATUS])
                 .pipe(
+                    withErrorTitle('Creating sandbox definition'),
                     tap({
                         next: () =>
                             this.alertService.emit(
@@ -70,8 +72,6 @@ export class SandboxDefinitionEditConcreteService extends SandboxDefinitionEditS
                 'Unable to process the repository. Verify that the Git URL and revision are correct.',
                 'Creating sandbox definition'
             );
-            return;
         }
-        this.errorHandler.emitAPIError(err, 'Creating sandbox definition');
     }
 }

@@ -11,22 +11,25 @@ import { PoolApi, PoolSort } from '@crczp/sandbox-api';
 import { Pool } from '@crczp/sandbox-model';
 import { defer, EMPTY, from, Observable, Subject } from 'rxjs';
 import { catchError, retry, switchMap, takeUntil, tap } from 'rxjs/operators';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PollingService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PollingService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
-import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource } from '@crczp/api-common';
+import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 import { emitPoolCleanupResult } from '@crczp/sandbox-agenda/internal';
 
 /**
  * Basic implementation of a layer between a component and an API service.
  * Can manually get pools and perform various operations to modify them.
  */
+/** States what happens to a pool and its used sandboxes once the pool is unlocked. */
+const UNLOCK_CONSEQUENCE =
+    ' Another training instance can then use this pool. Its used sandboxes are handed out as they were left, with their files and shell history.';
+
 @Injectable()
 export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Pool> {
     private poolApi = inject(PoolApi);
     private dialog = inject(MatDialog);
     private router = inject(Router);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private pollingService = inject(PollingService);
     private portalConfig = inject(PortalConfig);
 
@@ -70,7 +73,7 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
         const { pollingPeriodShortMs, retryCount } = this.portalConfig.polling;
         return this.pollingService
             .startPolling(
-                defer(() => this.fetchPools()),
+                defer(() => this.fetchPools(true)),
                 pollingPeriodShortMs,
                 retryCount,
                 true,
@@ -91,16 +94,12 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
             allocation$ = this.poolApi.allocateSandboxes(pool.id, count);
         }
         return allocation$.pipe(
+            withErrorTitle(`Allocation of pool ${pool.id}`),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Allocation of pool ${pool.id} started`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Allocation of pool ${pool.id}`,
                     ),
             ),
         );
@@ -159,16 +158,12 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
 
     lock(pool: Pool): Observable<any> {
         return this.poolApi.lockPool(pool.id, null).pipe(
+            withErrorTitle(`Locking pool ${pool.id}`),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Pool ${pool.id} was locked`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Locking pool ${pool.id}`,
                     ),
             ),
         );
@@ -176,18 +171,19 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
 
     getSshAccess(poolId: number): Observable<boolean> {
         return this.poolApi.getManagementSshAccess(poolId).pipe(
-            catchError((err) => {
-                this.errorHandler.emitAPIError(
-                    err,
-                    `Management SSH Access for pool: ${poolId}`,
-                );
+            withErrorTitle(`Management SSH Access for pool: ${poolId}`),
+            catchError(() => {
                 return EMPTY;
             }),
         );
     }
 
     unlock(pool: Pool): Observable<any> {
-        return this.displayConfirmationDialog(pool, 'Unlock').pipe(
+        return this.displayConfirmationDialog(
+            pool,
+            'Unlock',
+            UNLOCK_CONSEQUENCE,
+        ).pipe(
             switchMap((result) =>
                 result === SentinelDialogResultEnum.CONFIRMED
                     ? this.callApiToUnlock(pool)
@@ -198,14 +194,13 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
 
     updateComment(pool: Pool): Observable<any> {
         return this.poolApi.updatePool(pool).pipe(
+            withErrorTitle('Editing pool comment'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Pool comment for ${pool.id} was updated`,
                     ),
-                (err) =>
-                    this.errorHandler.emitAPIError(err, 'Editing pool comment'),
             ),
         );
     }
@@ -213,13 +208,14 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
     private displayConfirmationDialog(
         pool: Pool,
         action: string,
+        consequence = '',
     ): Observable<SentinelDialogResultEnum> {
         const dialogRef = this.dialog.open(
             SentinelConfirmationDialogComponent,
             {
                 data: new SentinelConfirmationDialogConfig(
                     `${action} Pool`,
-                    `Do you want to ${action.toLowerCase()} pool "${pool.id}"?`,
+                    `Do you want to ${action.toLowerCase()} pool "${pool.id}"?${consequence}`,
                     'Cancel',
                     action,
                 ),
@@ -249,16 +245,16 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
         return dialogRef.afterClosed();
     }
 
-    private fetchPools(): Observable<OffsetPaginatedResource<Pool>> {
+    private fetchPools(background = false): Observable<OffsetPaginatedResource<Pool>> {
         this.hasErrorSubject$.next(false);
-        return this.poolApi.getPools(this.lastPagination).pipe(
+        return this.poolApi.getPools(this.lastPagination, background).pipe(
+            withErrorTitle('Fetching pools'),
             takeUntil(this.newerRequestStarted$),
             tap(
                 (paginatedPools) => {
                     this.resourceSubject$.next(paginatedPools);
                 },
-                (err) => {
-                    this.errorHandler.emitAPIError(err, 'Fetching pools');
+                () => {
                     this.hasErrorSubject$.next(true);
                 },
             ),
@@ -268,6 +264,7 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
     private callApiToDelete(pool: Pool, forceDelete: boolean): Observable<number[]> {
         return this.trackDeletion(() =>
             this.poolApi.deletePool(pool.id, forceDelete).pipe(
+                withErrorTitle(`Deleting pool ${pool.id}`),
                 tap({
                     next: (skippedUnitIds) =>
                         emitPoolCleanupResult(
@@ -277,11 +274,6 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
                                 : `Pool ${pool.id} was not deleted`,
                             skippedUnitIds,
                         ),
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            `Deleting pool ${pool.id}`,
-                        ),
                 }),
             ),
         );
@@ -289,17 +281,13 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
 
     private callApiToClear(poolId: number): any {
         return this.poolApi.createMultipleCleanupRequests(poolId, true).pipe(
+            withErrorTitle(`Clearing pool ${poolId}`),
             tap(
                 (skippedUnitIds) =>
                     emitPoolCleanupResult(
                         this.notificationService,
                         `Pool ${poolId} has been cleared`,
                         skippedUnitIds,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Clearing pool ' + poolId.toString(),
                     ),
             ),
             switchMap(() => this.getAll(this.lastPagination)),
@@ -308,16 +296,12 @@ export class PoolOverviewService extends CrczpOffsetElementsPaginatedService<Poo
 
     private callApiToUnlock(pool: Pool): Observable<any> {
         return this.poolApi.unlockPool(pool.id, pool.lockId).pipe(
+            withErrorTitle(`Unlocking pool ${pool.id}`),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Pool ${pool.id} was unlocked`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Unlocking pool ${pool.id}`,
                     ),
             ),
         );

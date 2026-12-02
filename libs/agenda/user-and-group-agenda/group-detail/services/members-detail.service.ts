@@ -1,11 +1,11 @@
 import { inject, Injectable } from '@angular/core';
-import { ErrorHandlerService, OffsetPaginationEvent } from '@crczp/utils';
+import { OffsetPaginationEvent } from '@crczp/utils';
 import { UserApi, UserSort } from '@crczp/user-and-group-api';
 import { User } from '@crczp/user-and-group-model';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { UserFilter } from '@crczp/user-and-group-agenda/internal';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -27,7 +27,6 @@ export class MembersDetailService {
     isLoadingAssigned$: Observable<boolean> =
         this.isLoadingAssignedSubject$.asObservable();
     private userApi = inject(UserApi);
-    private errorHandler = inject(ErrorHandlerService);
     private assignedUsersSubject$: Subject<OffsetPaginatedResource<User>> =
         new Subject();
     /**
@@ -53,13 +52,13 @@ export class MembersDetailService {
         return this.userApi
             .getUsersInGroups([resourceId], pagination, filter)
             .pipe(
+                withErrorTitle('Fetching users'),
                 tap(
                     (paginatedUsers) => {
                         this.assignedUsersSubject$.next(paginatedUsers);
                         this.isLoadingAssignedSubject$.next(false);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(err, 'Fetching users');
+                    () => {
                         this.isLoadingAssignedSubject$.next(false);
                         this.hasErrorSubject$.next(true);
                     },

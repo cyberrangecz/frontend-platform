@@ -4,7 +4,8 @@ import { Group } from '@crczp/user-and-group-model';
 import { BehaviorSubject, EMPTY, Observable, ReplaySubject } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { GroupChangedEvent } from '../../model/group-changed-event';
-import { ErrorHandlerService, NotificationService } from '@crczp/utils';
+import { NotificationService } from '@crczp/utils';
+import { withErrorTitle } from '@crczp/api-common';
 
 /**
  * A layer between a component and an API service. Implement a concrete service by extending this class.
@@ -17,7 +18,6 @@ import { ErrorHandlerService, NotificationService } from '@crczp/utils';
 export class GroupEditService {
     private api = inject(GroupApi);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private editModeSubject$: BehaviorSubject<boolean> = new BehaviorSubject(
         false
@@ -96,17 +96,14 @@ export class GroupEditService {
 
     private update() {
         return this.api.update(this.editedGroup).pipe(
+            withErrorTitle('Editing group-overview'),
             tap({
                 next: () => {
                     this.notificationService.emit('success', 'Group was saved');
                     this.onSaved();
                 },
-                error: (err) => {
+                error: () => {
                     this.saveDisabledSubject$.next(false);
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Editing group-overview'
-                    );
                 },
             })
         );
@@ -114,6 +111,7 @@ export class GroupEditService {
 
     private create(): Observable<number> {
         return this.api.create(this.editedGroup).pipe(
+            withErrorTitle('Creating group-overview'),
             tap({
                 next: (id) => {
                     this.editedGroup.id = id;
@@ -123,12 +121,8 @@ export class GroupEditService {
                     );
                     this.onSaved();
                 },
-                error: (err) => {
+                error: () => {
                     this.saveDisabledSubject$.next(false);
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Creating group-overview'
-                    );
                 },
             })
         );
