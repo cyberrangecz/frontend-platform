@@ -67,16 +67,17 @@ export const LEGEND_TEXT_HIDE_BELOW_PX = 1200;
 export const CHART_BOTTOM_RESERVE_PX = 64;
 
 /**
- * Padding added on both sides of the data-derived axis window.
- * Provides visual breathing room so the first and last events are not
- * flush against the chart edges.
+ * Padding added on both sides of the axis window, which spans from the
+ * first event to the last event, or to the current time while a run is
+ * running. Provides visual breathing room so the window edges are not
+ * flush against the chart.
  */
 export const AXIS_PADDING_MS = 10 * 60 * 1000;
 
 /**
  * When the remaining right-padding (axisEnd − now) drops below this
- * threshold, the watchdog triggers a refresh so the axis end stays
- * comfortably ahead of the current time.
+ * threshold, the watchdog triggers an axis-now refresh, which advances
+ * the axis end while the instance has no events or a run is running.
  */
 export const AXIS_REFRESH_THRESHOLD_MS = 5 * 60 * 1000;
 

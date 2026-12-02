@@ -21,6 +21,7 @@ import {
     ChartSourceStatus,
     ECHARTS_CORE_PROVIDER,
     EchartsChartBase,
+    formatChartNumber,
     formatClock,
     isRunSelected,
     LevelBasicView,
@@ -221,7 +222,7 @@ export class LevelPercentilesComponent extends EchartsChartBase implements Chart
                 axisLine: { show: false },
                 axisTick: { show: false },
                 splitLine: { lineStyle: { color: gridLine } },
-                axisLabel: { color: mutedText },
+                axisLabel: { color: mutedText, formatter: formatChartNumber },
             },
             yAxis: {
                 type: 'category',

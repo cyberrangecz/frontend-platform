@@ -18,6 +18,7 @@ import {
     CsvExportable,
     ECHARTS_CORE_PROVIDER,
     EchartsChartBase,
+    formatSignedChartNumber,
     mergeSourceStatuses,
     PALETTE,
     QuerySource,
@@ -250,7 +251,7 @@ export class TimeVsExpectedChartComponent
                 nameTextStyle: { color: palette.mutedText, align: 'left' },
                 axisLabel: {
                     color: palette.mutedText,
-                    formatter: (value: number) => (value > 0 ? `+${value}` : `${value}`),
+                    formatter: formatSignedChartNumber,
                 },
             } as EChartsOption['yAxis'],
             series: [
@@ -300,8 +301,7 @@ export class TimeVsExpectedChartComponent
                         position: 'right',
                         formatter: (entry: { value: unknown }) => {
                             if (!Array.isArray(entry.value)) return '';
-                            const deviation = roundMinutes(Number(entry.value[1]));
-                            return deviation > 0 ? `+${deviation}` : `${deviation}`;
+                            return formatSignedChartNumber(roundMinutes(Number(entry.value[1])));
                         },
                         fontSize: 14,
                         fontWeight: 'bold',

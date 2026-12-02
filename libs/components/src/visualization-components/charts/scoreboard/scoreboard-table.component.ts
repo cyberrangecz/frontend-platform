@@ -157,6 +157,7 @@ export class ScoreboardTableComponent implements ChartPanelInputs, CsvExportable
                 trainingRunId: raw.trainingRunId,
                 userId: raw.userId,
                 traineeName: raw.traineeName,
+                traineeDisplayName: raw.traineeDisplayName,
                 traineeLogin: raw.traineeLogin,
                 traineeEmail: raw.traineeEmail,
                 traineePicture: raw.traineePicture,
@@ -179,7 +180,7 @@ export class ScoreboardTableComponent implements ChartPanelInputs, CsvExportable
             const scoreText = `${row.combinedScore} / ${currentMaxScore}`;
             const percent = currentMaxScore > 0 ? Math.round((row.combinedScore / currentMaxScore) * 100) : 0;
             const tooltip: RichTooltipModel = {
-                title: row.traineeName,
+                title: row.traineeDisplayName,
                 rows: [
                     { label: 'Status', value: stateLabel },
                     { label: 'Training score', value: String(row.totalTrainingScore) },

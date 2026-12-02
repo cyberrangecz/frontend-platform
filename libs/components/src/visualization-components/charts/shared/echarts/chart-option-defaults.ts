@@ -2,6 +2,7 @@ import type { LinearGradientObject } from 'echarts';
 import { TooltipComponentOption, XAXisComponentOption, YAXisComponentOption } from 'echarts';
 
 import { ChartPalette } from './chart-palette';
+import { formatChartNumber } from './number-formatters';
 
 /**
  * Minimal structural shape of the entries ECharts passes to a tooltip
@@ -160,7 +161,7 @@ export function baseValueAxisDefaults(palette: ChartPalette): Partial<YAXisCompo
         type: 'value',
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: palette.mutedText },
+        axisLabel: { color: palette.mutedText, formatter: formatChartNumber },
         splitLine: { lineStyle: { color: palette.gridLine } },
     };
 }

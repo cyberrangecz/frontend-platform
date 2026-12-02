@@ -21,6 +21,7 @@ import {
     ChartSourceStatus,
     ECHARTS_CORE_PROVIDER,
     EchartsChartBase,
+    formatChartNumber,
     formatClock,
     loadCircularAvatarImageUrl,
     PALETTE,
@@ -138,7 +139,7 @@ export class OverallSpeedVsScoreComponent extends EchartsChartBase implements Ch
                 const rawPercent = ((row.trainingScore + row.assessmentScore) / maxReachable) * 100;
                 return {
                     runId: row.runId,
-                    name: row.traineeName,
+                    name: row.traineeDisplayName,
                     picture: row.traineePicture,
                     timeMs,
                     scorePercent: Math.min(100, Math.max(0, rawPercent)),
@@ -274,7 +275,7 @@ export class OverallSpeedVsScoreComponent extends EchartsChartBase implements Ch
                 axisLine: { show: false },
                 axisTick: { show: false },
                 splitLine: { lineStyle: { color: gridLine } },
-                axisLabel: { color: mutedText, formatter: '{value}%' },
+                axisLabel: { color: mutedText, formatter: (value: number) => `${formatChartNumber(value)}%` },
             },
             series,
         };

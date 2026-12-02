@@ -49,7 +49,7 @@
                 (keydown.space)="focusedTraineeChange.emit(row.runId); $event.preventDefault()"
             >
                 <td class="trainee-list--cell trainee-list--cell--name" role="gridcell">
-                    <crczp-trainee-identity [name]="row.name" [picture]="row.picture" />
+                    <crczp-trainee-identity [name]="row.displayName" [picture]="row.picture" />
                 </td>
                 @for (column of numericColumns; track column.key) {
                     <td

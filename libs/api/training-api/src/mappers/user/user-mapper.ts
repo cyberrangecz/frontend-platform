@@ -10,6 +10,8 @@ export class UserMapper {
             id: dto.user_ref_id,
             login: dto.sub,
             name: `${dto.given_name} ${dto.family_name}`,
+            givenName: dto.given_name,
+            familyName: dto.family_name,
             picture: dto.picture,
             mail: dto.mail,
         };

@@ -10,6 +10,7 @@ import {
     QuerySource,
     resolveInstanceLevels,
 } from '../../shared';
+import { hasRunningBar } from '../selectors/axis-window';
 import { buildViewModel } from '../selectors/build-view-model';
 import { withLagState } from '../selectors/with-lag-state';
 import { createBarsSource } from '../sources/bars-source';
@@ -214,7 +215,6 @@ export class ProgressFeedServiceImpl extends ProgressFeedService {
 
     readonly viewModel: Signal<ViewModel | null> = computed<ViewModel | null>(() => {
         const mountNowMs = Date.now();
-        const nowMs = this.axisNowMsSignal();
         const instance = this.instance$();
 
         if (instance === null) {
@@ -230,6 +230,10 @@ export class ProgressFeedServiceImpl extends ProgressFeedService {
             mountNowMs,
             instance.endTime.getTime(),
         );
+        const nowMs =
+            events.length === 0 || hasRunningBar(classified)
+                ? this.axisNowMsSignal()
+                : mountNowMs;
 
         return buildViewModel({
             bars,
@@ -290,10 +294,11 @@ export class ProgressFeedServiceImpl extends ProgressFeedService {
     }
 
     /**
-     * Advances the axis now-anchor to the current interpolated time.
-     * Writing the signal invalidates the view-model computed, which
-     * re-runs `computeAxisWindow` with a fresh `nowMs` and emits a
-     * new `axis.endMs` on the next render cycle.
+     * Advances the axis now-anchor to the current wall-clock time. While
+     * the instance has no events or a run is running, writing the signal
+     * invalidates the view-model computed, which re-runs `computeAxisWindow`
+     * with a fresh `nowMs` and emits a new `axis.endMs`; otherwise the
+     * anchor does not take part in the view-model and it is unchanged.
      */
     override refreshAxisNow(): void {
         this.axisNowMsSignal.set(Date.now());

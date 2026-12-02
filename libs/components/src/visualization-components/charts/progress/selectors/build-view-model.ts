@@ -1,5 +1,6 @@
 import { isSameDay } from 'date-fns';
 import { TrainingInstanceBasic } from '@crczp/training-model';
+import { formatTraineeDisplayName } from '../../shared/trainee/trainee-display-name';
 import { BarRow, BarVm, BarWithLag, LevelInfo } from '../types/bar.types';
 import { EventRow } from '../types/event.types';
 import { asTraineeId, LevelId, TraineeId } from '../types/ids.types';
@@ -13,7 +14,7 @@ import { trainees } from './trainees';
 import { buildLegendCounts } from './legend-counts';
 import { buildLegendTransitionSchedule } from './legend-transitions';
 import { stepperCounts } from './stepper-counts';
-import { computeAxisWindow } from './axis-window';
+import { computeAxisWindow, hasRunningBar } from './axis-window';
 
 /**
  * Inputs to the live view-model assembler. Every slice the assembler
@@ -55,10 +56,12 @@ export interface BuildViewModelInput {
      */
     readonly mountNowMs: number;
     /**
-     * Current wall-clock time used to compute the axis right bound.
-     * Updated by the watchdog when the remaining padding drops below
-     * the refresh threshold. Distinct from `mountNowMs`, which is
-     * locked at bind time and drives engine motion anchoring.
+     * Current wall-clock time used as the axis right bound while there
+     * are no events or a run is still running, and as the instant running
+     * bars extend to in the duration axis mode; ignored otherwise.
+     * Updated by the watchdog when the remaining padding drops below the
+     * refresh threshold. Distinct from `mountNowMs`, which drives engine
+     * motion anchoring.
      */
     readonly nowMs: number;
     readonly criterion: SortCriterion;
@@ -134,7 +137,13 @@ export function buildViewModel(input: BuildViewModelInput): LiveViewModel {
         ),
     );
 
-    const axis = buildAxis(input.instance, input.events, input.nowMs, input.mountNowMs);
+    const axis = buildAxis(
+        input.instance,
+        input.events,
+        input.classified,
+        input.nowMs,
+        input.mountNowMs,
+    );
 
     return {
         mode: 'live',
@@ -171,7 +180,7 @@ function buildRowIndexMap(
  * shape; field names diverge from the spec hints (`startedAt`/`effectiveEnd`
  * rather than `startMs`/`endMs`) and match the downstream bars option-builder.
  *
- * `traineeDisplayName` reads `bar.user.name` directly — `bar.user` is always
+ * `traineeDisplayName` formats `bar.user` through `formatTraineeDisplayName` — `bar.user` is always
  * a fully-resolved `TrainingUser` at this boundary.
  *
  * `isTraineeFavourited` reads the real favourites set, not the merged set
@@ -196,7 +205,7 @@ function buildBarVm(
     const estimatedDurationMs =
         levelsById.get(bar.levelId)?.estimatedDurationMs ?? null;
 
-    const traineeDisplayName = bar.user.name;
+    const traineeDisplayName = formatTraineeDisplayName(bar.user) ?? bar.user.name;
 
     const highlightedLevelOrder = highlight.highlightedLevelOrder;
     const isHighlighted =
@@ -229,14 +238,17 @@ function buildBarVm(
 }
 
 /**
- * Axis composition. Derives `startMs`/`endMs` from the data-driven window
- * formula (clamped to instance start, padded by `AXIS_PADDING_MS`) and
+ * Axis composition. Derives `startMs`/`endMs` from the event-driven window
+ * (first to last event, extended to now while a run is running, padded by
+ * `AXIS_PADDING_MS`; instance start to now when there are no events),
+ * derives `liveNowMs` as the later of the last event and `nowMs`, and
  * carries `mountNowMs` through unchanged for engine-driven motion anchoring.
  * `spansMidnight` is computed against the derived window boundaries.
  */
 function buildAxis(
     instance: TrainingInstanceBasic,
     events: readonly EventRow[],
+    bars: readonly BarWithLag[],
     nowMs: number,
     mountNowMs: number,
 ): AxisVm {
@@ -244,10 +256,13 @@ function buildAxis(
         instance.startTime.getTime(),
         events,
         nowMs,
+        hasRunningBar(bars),
     );
+    const lastEventTs = events[events.length - 1]?.timestamp ?? nowMs;
     return {
         startMs,
         endMs,
+        liveNowMs: Math.max(lastEventTs, nowMs),
         mountNowMs,
         spansMidnight: !isSameDay(new Date(startMs), new Date(endMs)),
     };
