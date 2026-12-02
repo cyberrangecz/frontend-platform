@@ -13,4 +13,6 @@ export enum SandboxWaitReasonEnum {
     BLOCKED = 'blocked',
     /** The run's sandbox is gone; entering the access token again allocates a new one */
     MISSING = 'missing',
+    /** The run's earlier sandbox is gone and a new one is being prepared */
+    REPLACED = 'replaced',
 }

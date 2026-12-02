@@ -42,6 +42,7 @@ import { ClearInputSuffixComponent } from '@crczp/utils';
 ]
 })
 export class AccessTrainingRunComponent implements OnInit {
+    @ViewChild('prefix') accessTokenPrefixInput: ElementRef<HTMLInputElement>;
     @ViewChild('pin') accessTokenPinInput: ElementRef;
     @ViewChild('accessButton') accessButton: MatButton;
     @Input() isLoading = false;
@@ -60,6 +61,13 @@ export class AccessTrainingRunComponent implements OnInit {
 
     ngOnInit(): void {
         this.traineeAccessTrainingFormGroup = new TraineeAccessTrainingFormGroup();
+    }
+
+    /**
+     * Moves the keyboard focus to the first access token input
+     */
+    focus(): void {
+        this.accessTokenPrefixInput.nativeElement.focus();
     }
 
     /**
