@@ -10,7 +10,33 @@
 
 .allocation-stage-detail-empty {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    min-height: 4rem;
+    justify-content: center;
+    gap: var(--space-xs);
+    height: 100%;
+    padding: var(--space-5xl) var(--space-md);
+    color: var(--neutral-50);
+    text-align: center;
+}
+
+.empty-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    margin: 0;
+    font-size: var(--font-size-xl);
+    line-height: 1;
+}
+
+.empty-icon {
+    width: 1em;
+    height: 1em;
+    font-size: 1em;
+}
+
+.empty-description {
+    margin: 0;
+    max-width: 45ch;
     color: var(--neutral-40);
 }

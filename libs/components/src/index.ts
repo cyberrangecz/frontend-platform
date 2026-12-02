@@ -9,6 +9,7 @@ export * from './table/table-state-cell/table-state-cell.component';
 export * from './table/table-countdown/table-countdown.component';
 export * from './table/table-empty-state/table-empty-state.directive';
 export * from './table/table-empty-state/table-empty-row.component';
+export * from './table/table-expand-on-row-click/table-expand-on-row-click.directive';
 export * from './table/table-panel/table-panel.component';
 export * from './table/table-model/table-model';
 export * from './logo-spinner/logo-spinner.component';

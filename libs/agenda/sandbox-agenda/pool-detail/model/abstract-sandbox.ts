@@ -43,6 +43,11 @@ export class AbstractSandbox {
         );
     }
 
+    /** True while the first allocation stage runs; that stage cannot be stopped. */
+    public firstStageRunning(): boolean {
+        return this.allocationRunning() && this.allocationRequest.stages[0] === RequestStageState.RUNNING;
+    }
+
     public cleanupRunning(): boolean {
         return (
             this.cleanupExists() &&

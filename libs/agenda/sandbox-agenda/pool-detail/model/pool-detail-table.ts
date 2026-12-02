@@ -1,9 +1,7 @@
-import { CleanupRequest, SandboxInstance } from '@crczp/sandbox-model';
 import { Column, DeleteAction, RowAction } from '@sentinel/components/table';
 import { LinkedRow, TableModel } from '@crczp/components';
 import { defer, of } from 'rxjs';
 import { PoolDetailRowAdapter } from './pool-detail-row-adapter';
-import { CleanupRequestsService } from '../services/state/request/cleanup/cleanup-requests.service';
 import { DisabledWhileBusy } from '@crczp/sandbox-agenda/internal';
 import { AbstractSandbox } from './abstract-sandbox';
 import { SandboxInstanceService } from '../services/state/sandbox-instance/sandbox-instance.service';
@@ -65,6 +63,7 @@ export class PoolDetailTable extends TableModel<
         const rowAdapter = new PoolDetailRowAdapter();
         const dateFormatter = new DatePipe('en-US');
         rowAdapter.sandboxData = data;
+        rowAdapter.id = data.id;
         rowAdapter.unitId = data.allocationRequest.id;
         rowAdapter.name = data.name;
         rowAdapter.comment = data.comment;
@@ -98,20 +97,7 @@ export class PoolDetailTable extends TableModel<
         disabledWhileBusy: DisabledWhileBusy,
     ): RowAction[] {
         return [
-            new DeleteAction(
-                'Delete sandbox instance',
-                disabledWhileBusy(data.cleanupRunning() || data.locked),
-                defer(() => sandboxInstanceService.createCleanup(data.id)),
-            ),
-            new RowAction(
-                'cancel_build',
-                'Cancel build',
-                'cancel',
-                'warn',
-                'Cancel build',
-                disabledWhileBusy(!data.allocationRunning()),
-                defer(() => sandboxInstanceService.cancelBuild(data)),
-            ),
+            this.createRemovalAction(data, sandboxInstanceService, disabledWhileBusy),
             new RowAction(
                 'topology',
                 'Topology',
@@ -157,6 +143,30 @@ export class PoolDetailTable extends TableModel<
         ];
     }
 
+    /** Cancel build while the allocation runs, delete of the sandbox instance otherwise. */
+    private static createRemovalAction(
+        data: AbstractSandbox,
+        sandboxInstanceService: SandboxInstanceService,
+        disabledWhileBusy: DisabledWhileBusy,
+    ): RowAction {
+        if (data.allocationRunning()) {
+            return new RowAction(
+                'cancel_build',
+                'Cancel build',
+                'cancel',
+                'warn',
+                'Cancel build',
+                disabledWhileBusy(data.firstStageRunning()),
+                defer(() => sandboxInstanceService.cancelBuild(data)),
+            );
+        }
+        return new DeleteAction(
+            'Delete sandbox instance',
+            disabledWhileBusy(data.cleanupRunning() || data.locked),
+            defer(() => sandboxInstanceService.createCleanup(data.id)),
+        );
+    }
+
     private static createLockAction(
         allocationUnitId: number,
         locked: boolean,
@@ -185,28 +195,6 @@ export class PoolDetailTable extends TableModel<
                 defer(() => service.lock(allocationUnitId)),
             );
         }
-    }
-
-    private static createDeleteCleanupAction(
-        cleanupRequest: CleanupRequest,
-        cleanupRequestService: CleanupRequestsService,
-    ) {
-        return new RowAction(
-            'delete_cleanup',
-            'delete cleanup request',
-            'do_not_disturb_on',
-            'warn',
-            'Delete cleanup request',
-            of(false),
-            defer(() => cleanupRequestService.delete(cleanupRequest)),
-        );
-    }
-
-    private static lockResolver(sandboxInstance: SandboxInstance) {
-        if (sandboxInstance?.isLocked()) {
-            return 'locked';
-        }
-        return 'unlocked';
     }
 
     private static requestStageResolver(data: AbstractSandbox) {

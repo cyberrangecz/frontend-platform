@@ -17,6 +17,18 @@ sentinel-error {
     margin: 1rem;
 }
 
+sentinel-table tr.expanded-row td {
+    border-bottom-width: 0;
+}
+
+sentinel-table tr.expanded-row + tr.detail-row td {
+    border-bottom-width: var(--mat-table-row-item-outline-width, 1px);
+}
+
+.crczp-expand-on-row-click tr.mat-mdc-row:not(.detail-row) {
+    cursor: pointer;
+}
+
 sentinel-nav a {
     width: 100%;
 }
