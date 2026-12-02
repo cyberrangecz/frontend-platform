@@ -11,7 +11,9 @@ import {
 } from '@crczp/markdown';
 import { TrainingAttachmentApi } from '@crczp/training-api';
 import { AttachmentSummary, AttachmentUploadEvent, PendingAttachmentUpload, TrainingMaterial } from '@crczp/training-model';
-import { catchError, defer, EMPTY, finalize, map, Observable, of, Subscription, switchMap, tap } from 'rxjs';
+import { catchError, defer, EMPTY, finalize, map, mergeMap, Observable, of, Subject, switchMap, takeUntil, tap } from 'rxjs';
+
+const MAX_CONCURRENT_TRANSFERS = 3;
 
 /** Progress of reading a definition's stored materials from the server. */
 export type MaterialsLoadStatus = 'loading' | 'loaded' | 'failed';
@@ -31,6 +33,7 @@ export abstract class DefinitionLevelTexts {
  * file is linked by its hash, or uploaded when the server does not hold it, right away, and
  * becomes a stored material when that finishes. While the definition has no id, as before the
  * first save, nothing is stored and the budget is unbounded; the server enforces it on save.
+ * Transfers start in the order the files were picked, with a limited number running at once.
  */
 export class DefinitionTrainingMaterials extends TrainingMaterials {
     /** The files picked and not stored yet: the ones being sent, the ones that failed, and, before the first save, all. */
@@ -40,7 +43,8 @@ export class DefinitionTrainingMaterials extends TrainingMaterials {
     private readonly storedChanged = signal(false);
     private readonly loadStatusState = signal<MaterialsLoadStatus>('loading');
     private readonly transferStates = signal<ReadonlyMap<string, MaterialTransfer>>(new Map());
-    private readonly runningTransfers = new Map<string, Subscription>();
+    private readonly queuedTransfers = new Subject<Observable<unknown>>();
+    private readonly runningTransfers = new Map<string, Subject<void>>();
 
     override readonly transfers = this.transferStates.asReadonly();
 
@@ -75,6 +79,7 @@ export class DefinitionTrainingMaterials extends TrainingMaterials {
         private readonly definitionId: () => number | undefined,
     ) {
         super();
+        this.queuedTransfers.pipe(mergeMap((transfer) => transfer, MAX_CONCURRENT_TRANSFERS)).subscribe();
     }
 
     /** The pending files with the facts captured at pick time, ready to send with a save. */
@@ -143,9 +148,10 @@ export class DefinitionTrainingMaterials extends TrainingMaterials {
     }
 
     /**
-     * Links the pending file by its hash and uploads its bytes only when the server holds no file
-     * with that hash. Does nothing without a definition id, for a file not pending, or while the
-     * file is being sent.
+     * Queues the pending file to be linked by its hash, and uploaded only when the server holds no
+     * file with that hash, as soon as a transfer slot is free. A failed transfer is retried by
+     * queueing it again. Does nothing without a definition id, for a file not pending, or while the
+     * file is queued or being sent.
      */
     private startTransfer(hash: string): void {
         const definitionId = this.definitionId();
@@ -154,29 +160,36 @@ export class DefinitionTrainingMaterials extends TrainingMaterials {
             return;
         }
         this.setTransfer(hash, { status: 'uploading', progress: null });
-        const subscription = this.api
-            .link(definitionId, hash, material.metadata.fileName)
-            .pipe(
-                switchMap((summary) =>
-                    summary
-                        ? of<AttachmentUploadEvent>({ type: 'done', summary })
-                        : this.api.upload(definitionId, uploadOf(material)),
-                ),
-                finalize(() => this.runningTransfers.delete(hash)),
-            )
-            .subscribe({
-                next: (event) =>
-                    event.type === 'progress'
-                        ? this.setTransfer(hash, {
-                              status: 'uploading',
-                              progress: event.total ? event.loaded / event.total : null,
-                          })
-                        : this.completeTransfer(event.summary),
-                error: (error: unknown) => this.setTransfer(hash, { status: 'failed', message: failureMessageOf(error) }),
-            });
-        if (!subscription.closed) {
-            this.runningTransfers.set(hash, subscription);
-        }
+        const cancel = new Subject<void>();
+        this.runningTransfers.set(hash, cancel);
+        const transfer = defer(() =>
+            this.runningTransfers.get(hash) === cancel ? this.api.link(definitionId, hash, material.metadata.fileName) : EMPTY,
+        ).pipe(
+            switchMap((summary) =>
+                summary
+                    ? of<AttachmentUploadEvent>({ type: 'done', summary })
+                    : this.api.upload(definitionId, uploadOf(material)),
+            ),
+            tap((event) =>
+                event.type === 'progress'
+                    ? this.setTransfer(hash, {
+                          status: 'uploading',
+                          progress: event.total ? event.loaded / event.total : null,
+                      })
+                    : this.completeTransfer(event.summary),
+            ),
+            catchError((error: unknown) => {
+                this.setTransfer(hash, { status: 'failed', message: failureMessageOf(error) });
+                return EMPTY;
+            }),
+            takeUntil(cancel),
+            finalize(() => {
+                if (this.runningTransfers.get(hash) === cancel) {
+                    this.runningTransfers.delete(hash);
+                }
+            }),
+        );
+        this.queuedTransfers.next(transfer);
     }
 
     private completeTransfer(summary: AttachmentSummary): void {
@@ -191,7 +204,7 @@ export class DefinitionTrainingMaterials extends TrainingMaterials {
     }
 
     private endTransfer(hash: string): void {
-        this.runningTransfers.get(hash)?.unsubscribe();
+        this.runningTransfers.get(hash)?.next();
         this.runningTransfers.delete(hash);
         this.transferStates.update((transfers) => {
             const remaining = new Map(transfers);
@@ -233,6 +246,7 @@ function metadataOf(summary: AttachmentSummary): AttachmentMetadata {
         fileName: summary.fileName,
         mediaType: summary.mediaType,
         size: summary.sizeBytes,
+        hasPoster: summary.hasPoster,
         ...(summary.durationSeconds !== undefined && { durationSeconds: summary.durationSeconds }),
         ...(summary.width !== undefined && { width: summary.width }),
         ...(summary.height !== undefined && { height: summary.height }),
