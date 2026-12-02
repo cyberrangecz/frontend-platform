@@ -252,29 +252,32 @@ async function dragHandle(
         Math.max(startY + deltaY, 1),
         WIDE_VIEWPORT.height - 1,
     );
-    const pressTarget = await handle.evaluate(
-        (element, [x, y]) => {
-            const hit = element.ownerDocument.elementFromPoint(x, y);
-            return {
-                isHandle: hit === element,
-                description: hit
-                    ? `<${hit.tagName.toLowerCase()} class="${hit.getAttribute('class') ?? ''}">`
-                    : 'nothing',
-            };
-        },
-        [startX, startY],
-    );
-    expect
-        .soft(
-            pressTarget.isHandle,
-            `press at (${startX}, ${startY}) hit ${pressTarget.description} instead of the handle`,
-        )
-        .toBe(true);
     await handle.evaluate((element, marker) => {
         element.setAttribute(marker, '');
     }, DRAG_IDENTITY_ATTRIBUTE);
 
     await page.mouse.move(startX, startY);
+    await expect
+        .poll(
+            () =>
+                handle.evaluate(
+                    (element, [x, y]) => {
+                        const hit = element.ownerDocument.elementFromPoint(
+                            x,
+                            y,
+                        );
+                        return hit && element.contains(hit)
+                            ? 'handle'
+                            : `<${hit?.tagName.toLowerCase() ?? 'nothing'} class="${hit?.getAttribute('class') ?? ''}">`;
+                    },
+                    [startX, startY],
+                ),
+            {
+                message: `press at (${startX}, ${startY}) must meet the handle`,
+                timeout: SESSION_CHECK_TIMEOUT,
+            },
+        )
+        .toBe('handle');
     await page.mouse.down();
     await expect
         .soft(handle, 'resize session started on press')
