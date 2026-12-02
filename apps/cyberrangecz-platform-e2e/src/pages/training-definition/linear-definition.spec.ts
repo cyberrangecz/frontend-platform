@@ -555,6 +555,20 @@ test.describe('linear-definition', () => {
                 .click();
             return openDialog(page, CLONE_DIALOG_TITLE);
         };
+        const cloneWithTitle = async (cloneName: string) => {
+            const reopened = await openCloneDialog();
+            const input = reopened.getByRole('textbox', { name: 'Title' });
+            await expect(async () => {
+                await input.fill(cloneName);
+                await expect(input, 'typed clone title').toHaveValue(
+                    cloneName,
+                    { timeout: 2_000 },
+                );
+            }).toPass();
+            await reopened
+                .getByRole('button', { name: 'Clone', exact: true })
+                .click();
+        };
         const dialog = await openCloneDialog();
         const titleInput = dialog.getByRole('textbox', { name: 'Title' });
         const cloneButton = dialog.getByRole('button', {
@@ -572,7 +586,9 @@ test.describe('linear-definition', () => {
 
         await test.step('refuses a whitespace-only title', async () => {
             await titleInput.fill('   ');
-            await expect(titleInput, 'typed whitespace title').toHaveValue('   ');
+            await expect(titleInput, 'typed whitespace title').toHaveValue(
+                '   ',
+            );
             await titleInput.blur();
             await expect
                 .soft(dialog.getByText('Title cannot be empty'), 'title error')
@@ -602,21 +618,14 @@ test.describe('linear-definition', () => {
         });
 
         await test.step('keeps special characters of the clone title as literal text', async () => {
-            const reopened = await openCloneDialog();
-            await reopened
-                .getByRole('textbox', { name: 'Title' })
-                .fill(specialCloneTitle);
-            await reopened
-                .getByRole('button', { name: 'Clone', exact: true })
-                .click();
+            await cloneWithTitle(specialCloneTitle);
             await waitForNotification(page, 'Training definition was cloned');
-            await expect(async () => {
-                await overview.goto();
-                await overview.filterBy(specialCloneTitle);
-                await expect(overview.rowOf(specialCloneTitle)).toBeVisible({
-                    timeout: 3_000,
-                });
-            }).toPass();
+            await expect
+                .poll(() => fetchDefinitionByTitle(api, specialCloneTitle))
+                .toBeDefined();
+            await overview.goto();
+            await overview.filterBy(specialCloneTitle);
+            await expect(overview.rowOf(specialCloneTitle)).toBeVisible();
             await expect
                 .soft(
                     overview.table.rows.first().locator('b'),
@@ -626,13 +635,7 @@ test.describe('linear-definition', () => {
         });
 
         await test.step('clones the definition under the entered title', async () => {
-            const reopened = await openCloneDialog();
-            await reopened
-                .getByRole('textbox', { name: 'Title' })
-                .fill(cloneTitle);
-            await reopened
-                .getByRole('button', { name: 'Clone', exact: true })
-                .click();
+            await cloneWithTitle(cloneTitle);
             expect(
                 (
                     await waitForNotification(

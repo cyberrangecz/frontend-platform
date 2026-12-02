@@ -85,7 +85,6 @@ async function openInfoEditorInPreview(
     content: string,
     files: readonly AttachmentFixture[],
 ): Promise<Opened> {
-    await page.setViewportSize(WIDE_VIEWPORT);
     const definition = await importDefinitionBody(
         api,
         definitionWithInfoLevel(title, content),
@@ -281,7 +280,7 @@ async function focusedLimitsOf(
 }
 
 test.describe('linear-definition.attachments-resize', () => {
-    test.use({ account: 'trainingDesigner' });
+    test.use({ account: 'trainingDesigner', viewport: WIDE_VIEWPORT });
 
     test('writes ?maxWidth into the reference when the handle is dragged in Preview', async ({
         page,

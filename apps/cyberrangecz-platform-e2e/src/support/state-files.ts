@@ -18,6 +18,7 @@ export const statePaths = {
         resolve(STATE_DIRECTORY, 'storage', `${origin}-${account}.json`),
     chain: (browser: BrowserKey) => resolve(STATE_DIRECTORY, `chain-${browser}.json`),
     chainFailure: (browser: BrowserKey) => resolve(STATE_DIRECTORY, `chain-failure-${browser}.json`),
+    answerSlots: (levelNumber: number) => resolve(STATE_DIRECTORY, 'answer-slots', `level-${levelNumber}.json`),
     attemptLedger: (scope: string) => resolve(STATE_DIRECTORY, 'attempts', `${scope}.json`),
     cloudUsageBaseline: resolve(STATE_DIRECTORY, 'cloud-usage-baseline.json'),
 };
@@ -41,13 +42,14 @@ export function writeState(path: string, value: unknown): void {
 
 /**
  * Runs an action while holding an exclusive lock file beside a path, so worker processes of
- * one run take turns. A lock left behind by a process that died is taken over once it is old
- * enough to count as abandoned.
+ * one run take turns; the path's directory is created when missing. A lock left behind by a
+ * process that died is taken over once it is old enough to count as abandoned.
  *
  * @throws {Error} When the lock stays held by another process for longer than the suite waits.
  */
 export function withFileLock<T>(path: string, action: () => T): T {
     const lockPath = `${path}.lock`;
+    mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 });
     const deadline = Date.now() + LOCK_PATIENCE;
     for (;;) {
         try {

@@ -5,7 +5,9 @@ import { pageOf, type Scope, type TextMatcher } from './scope';
 export function formField(scope: Scope, label: TextMatcher): Locator {
     return scope
         .locator('mat-form-field')
-        .filter({ has: pageOf(scope).locator('mat-label', { hasText: label }) });
+        .filter({
+            has: pageOf(scope).locator('mat-label', { hasText: label }),
+        });
 }
 
 /** The text input or textarea of a form field. */
@@ -24,7 +26,11 @@ export function fieldHint(scope: Scope, label: TextMatcher): Locator {
 }
 
 /** Fills a form field's text input, replacing its content. */
-export async function fillField(scope: Scope, label: TextMatcher, value: string): Promise<void> {
+export async function fillField(
+    scope: Scope,
+    label: TextMatcher,
+    value: string,
+): Promise<void> {
     await fieldInput(scope, label).fill(value);
 }
 
@@ -45,7 +51,12 @@ export async function chooseSelectOption(
     option: TextMatcher,
 ): Promise<void> {
     await selectField(scope, label).click();
-    await pageOf(scope).getByRole('option', { name: option, exact: typeof option === 'string' }).click();
+    await pageOf(scope)
+        .getByRole('option', {
+            name: option,
+            exact: typeof option === 'string',
+        })
+        .click();
 }
 
 /** Types into an autocomplete input and picks the suggestion whose text matches. */
@@ -61,7 +72,10 @@ export async function chooseAutocompleteOption(
 
 /** The switch of the Material slide toggle whose label text matches; the switch itself carries no accessible name. */
 export function slideToggle(scope: Scope, label: TextMatcher): Locator {
-    return scope.locator('mat-slide-toggle').filter({ hasText: label }).getByRole('switch');
+    return scope
+        .locator('mat-slide-toggle')
+        .filter({ hasText: label })
+        .getByRole('switch');
 }
 
 /** A Material checkbox by its label. */
@@ -80,7 +94,10 @@ export function dateTimePicker(page: Page): Locator {
 }
 
 /** Opens the date and time picker of a field by clicking the field. */
-export async function openDateTimePicker(scope: Scope, label: TextMatcher): Promise<void> {
+export async function openDateTimePicker(
+    scope: Scope,
+    label: TextMatcher,
+): Promise<void> {
     await formField(scope, label).click();
     await dateTimePicker(pageOf(scope)).waitFor();
 }
@@ -89,8 +106,22 @@ export async function openDateTimePicker(scope: Scope, label: TextMatcher): Prom
 export function pickerDay(page: Page, dayOfMonth: number): Locator {
     return dateTimePicker(page)
         .locator('td.owl-dt-calendar-cell')
-        .filter({ has: page.locator('span.owl-dt-calendar-cell-content:not(.owl-dt-calendar-cell-out)') })
+        .filter({
+            has: page.locator(
+                'span.owl-dt-calendar-cell-content:not(.owl-dt-calendar-cell-out)',
+            ),
+        })
         .filter({ hasText: new RegExp(`^\\s*${dayOfMonth}\\s*$`) });
+}
+
+/** The cell of a calendar date in the open picker, found by its full aria-label such as "November 30, 2026". */
+export function pickerDate(page: Page, date: Date): Locator {
+    const label = new Intl.DateTimeFormat('en-US', {
+        dateStyle: 'long',
+    }).format(date);
+    return dateTimePicker(page).locator(
+        `td.owl-dt-calendar-cell[aria-label="${label}"]`,
+    );
 }
 
 /** The hour and minute inputs of the open picker, in that order. */
@@ -110,16 +141,26 @@ export function pickerPreviousMonth(page: Page): Locator {
 
 /** The picker's Set button, which applies the chosen date and time. */
 export function pickerSetButton(page: Page): Locator {
-    return dateTimePicker(page).getByRole('button', { name: 'Set', exact: true });
+    return dateTimePicker(page).getByRole('button', {
+        name: 'Set',
+        exact: true,
+    });
 }
 
 /** The picker's Cancel button. */
 export function pickerCancelButton(page: Page): Locator {
-    return dateTimePicker(page).getByRole('button', { name: 'Cancel', exact: true });
+    return dateTimePicker(page).getByRole('button', {
+        name: 'Cancel',
+        exact: true,
+    });
 }
 
 /** Types a date and time into the field's input and leaves it so the value is parsed. */
-export async function fillDateTime(scope: Scope, label: TextMatcher, value: string): Promise<void> {
+export async function fillDateTime(
+    scope: Scope,
+    label: TextMatcher,
+    value: string,
+): Promise<void> {
     const input = fieldInput(scope, label);
     await input.fill(value);
     await input.blur();

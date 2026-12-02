@@ -128,9 +128,16 @@ class ResourceAssignment {
      * The suggestion receives the click as an event, because the pointer cannot reach a suggestion panel that
      * opens beyond the viewport of a long page.
      */
-    protected async choose(searchField: Locator, search: string, option: string | RegExp): Promise<void> {
+    protected async choose(
+        searchField: Locator,
+        search: string,
+        option: string | RegExp,
+    ): Promise<void> {
         await searchField.fill(search);
-        await this.page.getByRole('option', { name: option }).first().dispatchEvent('click');
+        await this.page
+            .getByRole('option', { name: option })
+            .first()
+            .dispatchEvent('click');
         await this.page.keyboard.press('Escape');
     }
 
@@ -153,11 +160,15 @@ export class MemberAssignment extends ResourceAssignment {
     }
 
     get userSearch(): Locator {
-        return this.root.getByRole('combobox', { name: 'Search users by name' });
+        return this.root.getByRole('combobox', {
+            name: 'Search users by name',
+        });
     }
 
     get groupSearch(): Locator {
-        return this.root.getByRole('combobox', { name: 'Search groups by name' });
+        return this.root.getByRole('combobox', {
+            name: 'Search groups by name',
+        });
     }
 
     /** Searches a seed user by display name and chooses the suggestion carrying that name. */
@@ -167,7 +178,10 @@ export class MemberAssignment extends ResourceAssignment {
     }
 
     /** Searches groups by name and chooses the suggestion whose text matches. */
-    async chooseGroupToImport(search: string, option: string | RegExp = search): Promise<void> {
+    async chooseGroupToImport(
+        search: string,
+        option: string | RegExp = search,
+    ): Promise<void> {
         await this.choose(this.groupSearch, search, option);
     }
 }
@@ -179,7 +193,9 @@ export class RoleAssignment extends ResourceAssignment {
     }
 
     get roleSearch(): Locator {
-        return this.root.getByRole('combobox', { name: 'Search roles by name' });
+        return this.root.getByRole('combobox', {
+            name: 'Search roles by name',
+        });
     }
 
     async chooseRole(roleType: string): Promise<void> {
@@ -252,7 +268,10 @@ export class GroupEditPage {
 
     /** Opens the basic info panel when it is closed. */
     async expandInfoPanel(): Promise<void> {
-        if ((await this.infoPanelHeader.getAttribute('aria-expanded')) !== 'true') {
+        if (
+            (await this.infoPanelHeader.getAttribute('aria-expanded')) !==
+            'true'
+        ) {
             await this.infoPanelHeader.click();
         }
     }
@@ -301,18 +320,23 @@ export class GroupEditPage {
     }
 
     /**
-     * Picks the 15th day of next month in the expiration date picker. The calendar re-renders its cells in
-     * place after the month changes, so the day is clicked only once its cell is labelled with next month.
+     * Picks the 15th day of the month after the one the expiration date picker opens on. The picker opens on
+     * the month of tomorrow, its earliest selectable day. The calendar re-renders its cells in place after the
+     * month changes, so the day is clicked only once its cell is labelled with the target month.
      */
     async pickExpirationNextMonth(): Promise<void> {
-        const today = new Date();
-        const nextMonthName = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(
-            new Date(today.getFullYear(), today.getMonth() + 1, 1),
-        );
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const nextMonthName = new Intl.DateTimeFormat('en-US', {
+            month: 'long',
+        }).format(new Date(tomorrow.getFullYear(), tomorrow.getMonth() + 1, 1));
         await openDateTimePicker(this.form, 'Expiration Date');
         await pickerNextMonth(this.page).click();
         const day = pickerDay(this.page, 15);
-        await expect(day).toHaveAttribute('aria-label', new RegExp(`^${nextMonthName} 15,`));
+        await expect(day).toHaveAttribute(
+            'aria-label',
+            new RegExp(`^${nextMonthName} 15,`),
+        );
         await day.click();
     }
 
@@ -327,7 +351,9 @@ export class GroupEditPage {
             .poll(() =>
                 picker.evaluate((element) => {
                     const animations = element.getAnimations({ subtree: true });
-                    return animations.every(({ playState }) => playState === 'finished');
+                    return animations.every(
+                        ({ playState }) => playState === 'finished',
+                    );
                 }),
             )
             .toBe(true);

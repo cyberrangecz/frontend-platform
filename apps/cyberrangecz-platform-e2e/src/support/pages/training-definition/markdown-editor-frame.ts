@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { type DropEdge, edgeY, pageOf } from '../../ui';
 import type { AttachmentFixture } from '../../scenario/attachment-fixtures';
 
@@ -126,10 +126,12 @@ export class MarkdownEditorFrame {
     }
 
     async openMaterials(): Promise<void> {
-        if (!(await this.materialsPanel.isVisible())) {
-            await this.materialsToggle.click();
-        }
-        await this.materialsPanel.waitFor();
+        await expect(async () => {
+            if ((await this.materialsToggle.getAttribute('aria-expanded')) !== 'true') {
+                await this.materialsToggle.click();
+            }
+            await expect(this.materialsPanel).toBeVisible({ timeout: 1000 });
+        }).toPass();
     }
 
     /** Stores files through the panel's Browse files button without placing them. */

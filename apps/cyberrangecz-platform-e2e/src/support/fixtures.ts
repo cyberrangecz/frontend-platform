@@ -1,6 +1,9 @@
 import { basename } from 'node:path';
 import { test as base, type Page, type TestInfo } from '@playwright/test';
-import { VISUAL_CHECK_ATTACHMENT, type VisualCheckRecord } from '../reporting/visual-check';
+import {
+    VISUAL_CHECK_ATTACHMENT,
+    type VisualCheckRecord,
+} from '../reporting/visual-check';
 import { accountFor, type AccountRole, type BrowserKey } from './accounts';
 import { type Api, createApi } from './api/api-client';
 import { tokenSourceFor } from './account-sessions';
@@ -25,6 +28,12 @@ interface TestOptions {
     account: PageRole;
     /** Origin the default `page` and `openAs` pages load. */
     origin: Origin;
+    /**
+     * Whether the page's access and id tokens stay valid for the whole test timeout, up to a cap
+     * below the token lifetime, instead of the shared expiry margin. Costs a token exchange for
+     * every page opened on tokens older than that, so only long tests that never refresh in the page set it.
+     */
+    keepTokensValidForTest: boolean;
 }
 
 interface WorkerOptions {
@@ -63,20 +72,36 @@ interface WorkerFixtures extends WorkerOptions {
     staticAssetCache: StaticAssetCache;
 }
 
+/** Longest remaining token validity a test can be guaranteed; access tokens live 300 s. */
+const TOKEN_VALIDITY_CAP_MILLISECONDS = 240_000;
+
 async function storageStateFor(
     role: PageRole,
     browser: BrowserKey,
     origin: Origin,
+    testInfo: TestInfo,
+    keepTokensValidForTest: boolean,
 ): Promise<StorageStateObject | undefined> {
-    return role === 'anonymous'
-        ? undefined
-        : freshStorageState(accountFor(role, browser), origin);
+    if (role === 'anonymous') {
+        return undefined;
+    }
+    const marginMilliseconds = keepTokensValidForTest
+        ? Math.min(testInfo.timeout, TOKEN_VALIDITY_CAP_MILLISECONDS)
+        : undefined;
+    return freshStorageState(
+        accountFor(role, browser),
+        origin,
+        marginMilliseconds,
+    );
 }
 
 const VISUAL_CHECK_HOLD_MILLISECONDS = 3_000;
 
 /** Start of each recorded page's video and the attachment name that video is reported under. */
-const pageRecordings = new WeakMap<Page, { startedAt: number; videoLabel: string }>();
+const pageRecordings = new WeakMap<
+    Page,
+    { startedAt: number; videoLabel: string }
+>();
 
 interface PageProblem {
     page: string;
@@ -88,7 +113,11 @@ interface PageProblem {
 function watchPage(page: Page, label: string, problems: PageProblem[]): void {
     page.on('console', (message) => {
         if (message.type() === 'error') {
-            problems.push({ page: label, kind: 'console error', text: message.text() });
+            problems.push({
+                page: label,
+                kind: 'console error',
+                text: message.text(),
+            });
         }
     });
     page.on('pageerror', (error) => {
@@ -112,7 +141,10 @@ function watchPage(page: Page, label: string, problems: PageProblem[]): void {
     });
 }
 
-async function attachProblems(testInfo: TestInfo, problems: PageProblem[]): Promise<void> {
+async function attachProblems(
+    testInfo: TestInfo,
+    problems: PageProblem[],
+): Promise<void> {
     if (problems.length > 0) {
         await testInfo.attach('diagnostics', {
             body: JSON.stringify(problems, null, 2),
@@ -144,13 +176,26 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     browserKey: ['chromium', { option: true, scope: 'worker' }],
     account: ['trainee', { option: true }],
     origin: ['application', { option: true }],
+    keepTokensValidForTest: [false, { option: true }],
 
     baseURL: async ({ origin }, use) => {
         await use(originUrl(origin));
     },
 
-    storageState: async ({ account, browserKey, origin }, use) => {
-        await use(await storageStateFor(account, browserKey, origin));
+    storageState: async (
+        { account, browserKey, origin, keepTokensValidForTest },
+        use,
+        testInfo,
+    ) => {
+        await use(
+            await storageStateFor(
+                account,
+                browserKey,
+                origin,
+                testInfo,
+                keepTokensValidForTest,
+            ),
+        );
     },
 
     page: async ({ page, baseURL, staticAssetCache }, use, testInfo) => {
@@ -158,7 +203,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         if (baseURL) {
             await staticAssetCache.attach(page.context(), baseURL);
         }
-        pageRecordings.set(page, { startedAt: Date.now(), videoLabel: 'video' });
+        pageRecordings.set(page, {
+            startedAt: Date.now(),
+            videoLabel: 'video',
+        });
         const problems: PageProblem[] = [];
         watchPage(page, 'page', problems);
         await use(page);
@@ -189,21 +237,43 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         { scope: 'worker' },
     ],
 
-    openAs: async ({ browser, browserKey, origin, viewport, staticAssetCache }, use, testInfo) => {
+    openAs: async (
+        {
+            browser,
+            browserKey,
+            origin,
+            viewport,
+            staticAssetCache,
+            keepTokensValidForTest,
+        },
+        use,
+        testInfo,
+    ) => {
         const opened: { role: PageRole; page: Page }[] = [];
         const problems: PageProblem[] = [];
         await use(async (role) => {
             const context = await browser.newContext({
                 baseURL: originUrl(origin),
-                storageState: await storageStateFor(role, browserKey, origin),
+                storageState: await storageStateFor(
+                    role,
+                    browserKey,
+                    origin,
+                    testInfo,
+                    keepTokensValidForTest,
+                ),
                 ignoreHTTPSErrors: true,
                 viewport,
-                recordVideo: { dir: testInfo.outputPath(`video-${opened.length}`) },
+                recordVideo: {
+                    dir: testInfo.outputPath(`video-${opened.length}`),
+                },
             });
             trackLoadActivity(context);
             await staticAssetCache.attach(context, originUrl(origin));
             const page = await context.newPage();
-            pageRecordings.set(page, { startedAt: Date.now(), videoLabel: `video ${role}` });
+            pageRecordings.set(page, {
+                startedAt: Date.now(),
+                videoLabel: `video ${role}`,
+            });
             watchPage(page, role, problems);
             opened.push({ role, page });
             return page;
@@ -212,7 +282,8 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
             ...opened.flatMap(({ role, page }) => {
                 const video = page.video();
                 return [
-                    () => page.context().unrouteAll({ behavior: 'ignoreErrors' }),
+                    () =>
+                        page.context().unrouteAll({ behavior: 'ignoreErrors' }),
                     () => page.context().close(),
                     async () => {
                         if (video) {
@@ -236,7 +307,9 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
             if (shows !== undefined) {
                 const recording = pageRecordings.get(page);
                 if (!recording) {
-                    throw new Error(`Visual check "${label}" needs a page opened by the suite's fixtures`);
+                    throw new Error(
+                        `Visual check "${label}" needs a page opened by the suite's fixtures`,
+                    );
                 }
                 const check: VisualCheckRecord = {
                     label,
@@ -263,12 +336,17 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         async ({ apiAs }, use, testInfo) => {
             const ledger = attemptLedgerOf(testInfo);
             if (testInfo.retry > 0) {
-                await ledger.removeEarlierAttempts(apiAs('sandboxOrganizer').sandbox);
+                await ledger.removeEarlierAttempts(
+                    apiAs('sandboxOrganizer').sandbox,
+                );
             }
             await use(ledger);
-            const failed = testInfo.status === 'failed' || testInfo.status === 'timedOut';
+            const failed =
+                testInfo.status === 'failed' || testInfo.status === 'timedOut';
             if (failed && testInfo.retry === testInfo.project.retries) {
-                await ledger.removeRunningAttempt(apiAs('sandboxOrganizer').sandbox);
+                await ledger.removeRunningAttempt(
+                    apiAs('sandboxOrganizer').sandbox,
+                );
             }
         },
         { auto: true, timeout: 20 * 60_000 },
@@ -277,7 +355,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     infrastructureGuard: [
         async ({}, use, testInfo) => {
             await use();
-            if (testInfo.status !== 'failed' && testInfo.status !== 'timedOut') {
+            if (
+                testInfo.status !== 'failed' &&
+                testInfo.status !== 'timedOut'
+            ) {
                 return;
             }
             const waitedMilliseconds = await waitForInfrastructure();
@@ -290,12 +371,16 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         },
         {
             auto: true,
-            timeout: INFRASTRUCTURE_WAIT_LIMIT_MILLISECONDS + 2 * PROBE_TIMEOUT_MILLISECONDS,
+            timeout:
+                INFRASTRUCTURE_WAIT_LIMIT_MILLISECONDS +
+                2 * PROBE_TIMEOUT_MILLISECONDS,
         },
     ],
 
     uniqueName: async ({ browserKey, shared }, use, testInfo) => {
-        await use((purpose) => entityName(purpose, browserKey, shared, testInfo));
+        await use((purpose) =>
+            entityName(purpose, browserKey, shared, testInfo),
+        );
     },
 });
 
@@ -303,14 +388,22 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
  * Name for an entity a test or a hook creates: browser, purpose, run stamp and, on a retried
  * attempt, the attempt number. The `uniqueName` fixture names entities the same way.
  */
-export function entityName(purpose: string, browserKey: BrowserKey, shared: SharedFixture, testInfo: TestInfo): string {
+export function entityName(
+    purpose: string,
+    browserKey: BrowserKey,
+    shared: SharedFixture,
+    testInfo: TestInfo,
+): string {
     const attemptSuffix = testInfo.retry > 0 ? `-retry${testInfo.retry}` : '';
     return `e2e-${browserKey}-${purpose}-${shared.runStamp}${attemptSuffix}`;
 }
 
 /** The attempt ledger of the running attempt of a spec file, the one the `attemptLedger` fixture holds. */
 export function attemptLedgerOf(testInfo: TestInfo): AttemptLedger {
-    return new AttemptLedger(`${testInfo.project.name}-${basename(testInfo.file)}`, testInfo.retry);
+    return new AttemptLedger(
+        `${testInfo.project.name}-${basename(testInfo.file)}`,
+        testInfo.retry,
+    );
 }
 
 export { expect } from '@playwright/test';

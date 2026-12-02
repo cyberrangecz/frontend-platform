@@ -108,6 +108,14 @@ async function submitToken(page: Page, token: string): Promise<RunOverviewPage> 
     return overview;
 }
 
+/** Expects the sandbox wait notice dialog with the message, then closes it. */
+async function dismissWaitNotice(page: Page, message: string): Promise<void> {
+    const dialog = new ConfirmationDialog(page);
+    await expect(dialog.message).toHaveText(new RegExp(`^${message}`));
+    await dialog.cancel();
+    await expect(dialog.root).toBeHidden();
+}
+
 async function openOverview(page: Page): Promise<RunOverviewPage> {
     const overview = new RunOverviewPage(page);
     await overview.open();
@@ -146,7 +154,7 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         expect((await answered).status()).toBe(200);
 
         await expect(page).toHaveURL(/\/run\?sandbox=preparing$/);
-        await expect(page.getByText(MESSAGES.preparing)).toBeVisible();
+        await dismissWaitNotice(page, MESSAGES.preparing);
         await expect(overview.ownSandboxes).toBeVisible();
         await expect(overview.ownSandboxOf(instances.selfAllocated.title)).toContainText(
             /Waiting to be built|Being built, stage \d of \d/,
@@ -193,7 +201,7 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         expect((await answered).status()).toBe(200);
 
         await expect(page).toHaveURL(/\/run\?sandbox=blocked$/);
-        await expect(page.getByText(MESSAGES.blocked)).toBeVisible();
+        await dismissWaitNotice(page, MESSAGES.blocked);
         await expect(await overview.exactRowOf(instances.other.title)).toHaveCount(0);
         expect(await activeSandboxCount()).toBe(1);
     });
@@ -253,7 +261,7 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         await overview.resumeAction(await overview.exactRowOf(instances.selfAllocated.title)).click();
 
         await expect(page).toHaveURL(/\/run\?sandbox=missing$/);
-        await expect(page.getByText(MESSAGES.missing)).toBeVisible();
+        await dismissWaitNotice(page, MESSAGES.missing);
         expect(await activeSandboxCount()).toBe(0);
     });
 
