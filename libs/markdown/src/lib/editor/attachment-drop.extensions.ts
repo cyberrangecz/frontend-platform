@@ -57,7 +57,7 @@ const dropLineField = StateField.define<DecorationSet>({
 });
 
 const dropLineTheme = EditorView.theme({
-    '.cm-attachment-drop-line': { position: 'relative', height: '0' },
+    '.cm-attachment-drop-line': { position: 'relative', height: '0', pointerEvents: 'none' },
     '.cm-attachment-drop-line::before': {
         content: '""',
         position: 'absolute',
@@ -108,20 +108,10 @@ export function attachmentDropHandling(handler: AttachmentDropHandler): Extensio
         dropLineField,
         dropLineTheme,
         chipDragging(handler),
+        pageDropRouting(handler, show),
         Prec.highest(
             EditorView.domEventHandlers({
-                dragover(event, view) {
-                    const effect = handler.dropEffectOf(event);
-                    if (!effect) {
-                        return false;
-                    }
-                    event.preventDefault();
-                    if (event.dataTransfer) {
-                        event.dataTransfer.dropEffect = effect;
-                    }
-                    show(view, lineBoundaryAt(view, event));
-                    return true;
-                },
+                dragover: (event) => handler.dropEffectOf(event) !== null,
                 dragleave(event, view) {
                     if (!(event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget))) {
                         show(view, null);
@@ -132,18 +122,57 @@ export function attachmentDropHandling(handler: AttachmentDropHandler): Extensio
                     show(view, null);
                     return false;
                 },
-                drop(event, view) {
-                    show(view, null);
-                    if (!handler.dropEffectOf(event)) {
-                        return false;
-                    }
-                    event.preventDefault();
-                    handler.drop(event, lineBoundaryAt(view, event).offset);
-                    return true;
-                },
+                drop: (event) => handler.dropEffectOf(event) !== null,
             }),
         ),
     ];
+}
+
+/**
+ * Routes accepted drags by pointer position instead of event target, for as long as the editor
+ * lives, and only while the editor is the topmost element under the pointer, so an editor covered by
+ * a dialog or panel leaves the drag to what covers it: a browser may report a drag over the editor against an element outside it, so the page
+ * itself is listened to. A drag released inside the editor is dropped at the line boundary nearest
+ * the pointer, and the drop line follows the pointer while it is over the editor. The editor's own
+ * drag handlers only keep its default text dropping from acting on a drag handled here.
+ */
+function pageDropRouting(handler: AttachmentDropHandler, show: (view: EditorView, boundary: LineBoundary | null) => void): Extension {
+    return ViewPlugin.define((view) => {
+        const isOverEditor = (event: DragEvent): boolean => {
+            const { left, right, top, bottom } = view.scrollDOM.getBoundingClientRect();
+            const withinRectangle =
+                event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+            const topmost = document.elementFromPoint(event.clientX, event.clientY);
+            return withinRectangle && topmost !== null && view.dom.contains(topmost);
+        };
+        const onDragover = (event: DragEvent): void => {
+            const effect = isOverEditor(event) ? handler.dropEffectOf(event) : null;
+            if (!effect) {
+                show(view, null);
+                return;
+            }
+            event.preventDefault();
+            if (event.dataTransfer) {
+                event.dataTransfer.dropEffect = effect;
+            }
+            show(view, lineBoundaryAt(view, event));
+        };
+        const onDrop = (event: DragEvent): void => {
+            show(view, null);
+            if (isOverEditor(event) && handler.dropEffectOf(event)) {
+                event.preventDefault();
+                handler.drop(event, lineBoundaryAt(view, event).offset);
+            }
+        };
+        document.addEventListener('dragover', onDragover, true);
+        document.addEventListener('drop', onDrop, true);
+        return {
+            destroy: () => {
+                document.removeEventListener('dragover', onDragover, true);
+                document.removeEventListener('drop', onDrop, true);
+            },
+        };
+    });
 }
 
 /**
