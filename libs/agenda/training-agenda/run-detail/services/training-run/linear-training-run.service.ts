@@ -3,8 +3,8 @@ import { inject, Injectable } from '@angular/core';
 import { ErrorHandlerService } from '@crczp/utils';
 import { MatDialog } from '@angular/material/dialog';
 import { AccessTrainingRunInfo, Level } from '@crczp/training-model';
-import { LinearRunApi } from '@crczp/training-api';
-import { Observable } from 'rxjs';
+import { AttachmentByteStore, LinearRunApi } from '@crczp/training-api';
+import { Observable, tap } from 'rxjs';
 import { Routing } from '@crczp/routing-commons';
 import { Router } from '@angular/router';
 
@@ -12,6 +12,7 @@ import { Router } from '@angular/router';
 export class LinearTrainingRunService extends AbstractTrainingRunService {
     private readonly runApi = inject(LinearRunApi);
     private readonly router = inject(Router);
+    private readonly attachments = inject(AttachmentByteStore);
 
     constructor() {
         super(
@@ -22,7 +23,10 @@ export class LinearTrainingRunService extends AbstractTrainingRunService {
     }
 
     callApiToFinish(): Observable<boolean> {
-        return this.runApi.finish(this.runInfo.trainingRunId);
+        const runId = this.runInfo.trainingRunId;
+        return this.runApi
+            .finish(runId)
+            .pipe(tap(() => this.attachments.deleteRun(runId).subscribe()));
     }
 
     callApiToNextLevel(): Observable<Level> {

@@ -49,7 +49,12 @@ export class TrainingRunComponent implements OnInit {
             .observeProperty()
             .trainingDefinitionId.$()
             .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((id) => this.attachments.show(id));
+            .subscribe((id) =>
+                this.attachments.show(
+                    id,
+                    this.trainingRunService.runInfo.trainingRunId,
+                ),
+            );
 
         this.trainingRunService.runInfo$
             .observeProperty()
