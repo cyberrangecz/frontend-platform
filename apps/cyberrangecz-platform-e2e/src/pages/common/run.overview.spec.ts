@@ -233,15 +233,21 @@ test.describe('run.overview', () => {
             await runOverview.fillToken(UNKNOWN_PREFIX, PIN);
             await runOverview.accessButton.click();
             await expect.soft(errorDialog(page), 'error dialog').toContainText('no active training session');
+            await expect.soft(errorDialog(page), 'error dialogs of one click').toHaveCount(1);
+            await expect.soft(errorDialog(page), 'title naming the action').toContainText('Accessing training run');
             await checkpoint(page, 'unknown token');
             await dismissErrorDialog(page);
             await expect.soft(page, 'address after the rejection').toHaveURL(/\/run$/);
             await expect.soft(pageTitle(page), 'page title after the rejection').toHaveText('Training Run Overview');
         });
 
-        await test.step('allows another attempt after a rejected token without editing a field', async () => {
-            await runOverview.accessButton.click();
-            await dismissErrorDialog(page);
+        await test.step('allows another attempt after a rejected token without editing a field, with one new dialog each time', async () => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                await runOverview.accessButton.click();
+                await expect.soft(errorDialog(page), `error dialogs after attempt ${attempt + 1}`).toHaveCount(1);
+                await expect.soft(errorDialog(page), 'title naming the action').toContainText('Accessing training run');
+                await dismissErrorDialog(page);
+            }
             await expect.soft(runOverview.accessButton, 'Access button').toBeEnabled();
         });
 
