@@ -93,6 +93,18 @@ export abstract class CacheService {
     abstract purge(instanceId: number): Observable<void>;
 
     /**
+     * Lists the ids of the runs of an instance that have a start or end event cached.
+     * One local read; used to find runs the server no longer holds.
+     */
+    abstract getCachedRunIds(instanceId: number): Observable<number[]>;
+
+    /**
+     * Deletes every event row of the given runs within an instance in one batch, leaving the
+     * instance's watermarks intact. Completes without touching the database when no run is given.
+     */
+    abstract deleteRuns(instanceId: number, runIds: number[]): Observable<void>;
+
+    /**
      * Enforces the 7-day TTL and max-size cap on instance event data.
      * Drops the least-recently-synced instance first (by `last_synced` watermark).
      * Called once by bootstrap on application init, before any instance is active.

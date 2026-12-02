@@ -5,6 +5,7 @@ import { CacheService, EventCacheDb, RawEventRow, WatermarkEntry } from '../cach
 import { insert } from './operator/insert-operator';
 import { getWatermarks } from './operator/watermark-query-operator';
 import { purge } from './operator/purge-operator';
+import { deleteRuns, getCachedRunIds } from './operator/stale-run-operator';
 import { evictStaleInstances } from './operator/eviction-operator';
 
 /**
@@ -36,6 +37,14 @@ export class SqliteCacheService implements CacheService {
 
     purge(instanceId: number): Observable<void> {
         return this.run('Purge', (db) => from(purge(db, instanceId)));
+    }
+
+    getCachedRunIds(instanceId: number): Observable<number[]> {
+        return this.run('Get cached run ids', (db) => from(getCachedRunIds(db, instanceId)));
+    }
+
+    deleteRuns(instanceId: number, runIds: number[]): Observable<void> {
+        return this.run('Delete runs', (db) => from(deleteRuns(db, instanceId, runIds)));
     }
 
     evictStaleInstances(): Observable<void> {
