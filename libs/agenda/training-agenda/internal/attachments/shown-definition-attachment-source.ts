@@ -25,10 +25,14 @@ export class ShownDefinitionAttachmentSource extends AttachmentSource {
         inject(DestroyRef).onDestroy(() => this.endHold?.());
     }
 
-    /** Names the shown definition; the view holds its cache scope until it names another or is destroyed; reads that waited for it start, and later reads use it. */
-    show(definitionId: number | undefined): void {
+    /**
+     * Names the shown definition, and the training run it is shown in, if any; the view holds its
+     * cache scope until it names another or is destroyed; reads that waited for it start, and later
+     * reads use it.
+     */
+    show(definitionId: number | undefined, runId?: number): void {
         this.endHold?.();
-        this.endHold = definitionId === undefined ? undefined : this.urls.hold(definitionId);
+        this.endHold = definitionId === undefined ? undefined : this.urls.hold(definitionId, runId);
         this.definitionId.set(definitionId);
     }
 

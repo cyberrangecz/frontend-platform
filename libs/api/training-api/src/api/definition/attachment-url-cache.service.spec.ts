@@ -1,110 +1,53 @@
-import { computed, createEnvironmentInjector, EnvironmentInjector, signal } from '@angular/core';
+import 'fake-indexeddb/auto';
+import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { JsonValue, OpenWindow, OpenWindowsService } from '@crczp/utils';
-import { SentinelAuthService } from '@sentinel/auth';
-import { BehaviorSubject, Observable, of } from 'rxjs';
+import { SentinelAuthService, User } from '@sentinel/auth';
+import Dexie from 'dexie';
+import { Blob as NodeBlob } from 'node:buffer';
+import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORED_ATTACHMENT_DEFINITIONS_KEY } from './attachment-byte-store.service';
-import { ATTACHMENT_EVICTION_GRACE_MS, AttachmentStoreEviction } from './attachment-store-eviction.service';
+import { ATTACHMENT_DATABASE_NAME, AttachmentByteStore, StoredAttachment } from './attachment-byte-store.service';
 import { AttachmentUrlCache } from './attachment-url-cache.service';
 
-/** The open windows of every simulated tab; a tab sees all of them and writes only its own values. */
-class OpenWindowsWorld {
-    readonly all = signal<readonly OpenWindow[]>([]);
-
-    open(id: string): OpenWindowsService {
-        const now = Date.now();
-        this.all.update((windows) => [
-            ...windows,
-            { id, path: '/', title: '', openedAt: now, lastSeenAt: now, visible: true, focused: true, values: {} },
-        ]);
-        const windows = computed(() => [...this.all()].sort((first, second) => first.openedAt - second.openedAt));
-        const own = computed(() => this.all().find((window) => window.id === id));
-        return {
-            windows,
-            self: computed(() => own() ?? ({ id } as OpenWindow)),
-            othersOn: () => [],
-            setValue: (key: string, value: JsonValue) =>
-                this.all.update((all) =>
-                    all.map((window) => (window.id === id ? { ...window, values: { ...window.values, [key]: value } } : window)),
-                ),
-            removeValue: () => undefined,
-        } as unknown as OpenWindowsService;
-    }
-
-    /** Drops the window, as a goodbye or a missed timeout does. */
-    drop(id: string): void {
-        this.all.update((windows) => windows.filter((window) => window.id !== id));
-    }
-
-    heartbeat(): void {
-        this.all.update((windows) => windows.map((window) => ({ ...window, lastSeenAt: Date.now() })));
-    }
-
-    listed(id: string): JsonValue | undefined {
-        return this.all().find((window) => window.id === id)?.values[STORED_ATTACHMENT_DEFINITIONS_KEY];
-    }
-}
-
-/** In-memory Cache Storage shared by every simulated tab. */
-class FakeCacheStorage {
-    readonly stores = new Map<string, Map<string, FakeResponse>>();
-
-    match(path: string, options: { cacheName: string }): Promise<FakeResponse | undefined> {
-        return Promise.resolve(this.stores.get(options.cacheName)?.get(path));
-    }
-
-    open(name: string): Promise<unknown> {
-        const entries = this.stores.get(name) ?? new Map<string, FakeResponse>();
-        this.stores.set(name, entries);
-        return Promise.resolve({
-            put: (path: string, response: FakeResponse) => Promise.resolve(void entries.set(path, response)),
-            keys: () => Promise.resolve([...entries.keys()].map((path) => ({ url: `https://platform.test${path}` }))),
-        });
-    }
-
-    has(name: string): Promise<boolean> {
-        return Promise.resolve(this.stores.has(name));
-    }
-
-    keys(): Promise<string[]> {
-        return Promise.resolve([...this.stores.keys()]);
-    }
-
-    delete(name: string): Promise<boolean> {
-        return Promise.resolve(this.stores.delete(name));
-    }
-}
-
-/** The signed-in user the byte store scopes its caches by. */
+/** The signed-in user the byte store scopes its records by. */
 class FakeAuthentication {
-    readonly activeUser$ = new BehaviorSubject<{ id: number } | undefined>({ id: 5 });
+    readonly activeUser$ = new BehaviorSubject<User | undefined>({ id: 5 } as User);
 
-    getActiveUser(): { id: number } | undefined {
+    getActiveUser(): User | undefined {
         return this.activeUser$.value;
     }
 }
 
-class FakeResponse {
-    constructor(private readonly body: Blob) {}
+/** A store holding nothing and answering at once. */
+const emptyStore = {
+    read: () => of(undefined),
+    write: () => EMPTY,
+    keys: () => of([]),
+} as unknown as AttachmentByteStore;
 
-    blob(): Promise<Blob> {
-        return Promise.resolve(this.body);
+/** Every stored record, read past the store. */
+async function storedRecords(): Promise<StoredAttachment[]> {
+    if (!(await Dexie.exists(ATTACHMENT_DATABASE_NAME))) {
+        return [];
     }
+    const database = await new Dexie(ATTACHMENT_DATABASE_NAME).open();
+    const records = await database.table<StoredAttachment>('attachments').toArray();
+    database.close();
+    return records;
 }
 
 describe('AttachmentUrlCache', () => {
     const definitionId = 7;
-    let world: OpenWindowsWorld;
     let authentication: FakeAuthentication;
     let created: number;
     let revoked: string[];
 
     const load = (): (() => Observable<Blob>) => () => of(new Blob(['x']));
 
-    beforeEach(() => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-        world = new OpenWindowsWorld();
+    beforeEach(async () => {
+        vi.stubGlobal('Blob', NodeBlob);
+        vi.stubGlobal('ArrayBuffer', (await new NodeBlob([]).arrayBuffer()).constructor);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         authentication = new FakeAuthentication();
         created = 0;
         revoked = [];
@@ -113,8 +56,8 @@ describe('AttachmentUrlCache', () => {
     });
 
     afterEach(() => {
-        TestBed.resetTestingModule();
         vi.unstubAllGlobals();
+        TestBed.resetTestingModule();
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
@@ -129,10 +72,9 @@ describe('AttachmentUrlCache', () => {
         };
 
         beforeEach(() => {
-            TestBed.configureTestingModule({ providers: [
-                    { provide: OpenWindowsService, useValue: world.open('tab') },
-                    { provide: SentinelAuthService, useValue: authentication },
-                ], });
+            TestBed.configureTestingModule({
+                providers: [{ provide: AttachmentByteStore, useValue: emptyStore }],
+            });
             cache = TestBed.inject(AttachmentUrlCache);
         });
 
@@ -238,28 +180,14 @@ describe('AttachmentUrlCache', () => {
             expect(cache.lacksPoster(definitionId, 'hash')).toBe(false);
         });
 
-        it('publishes the held definitions to the open windows until their release', () => {
-            const end = cache.hold(definitionId);
-            expect(world.listed('tab')).toEqual([definitionId]);
-
-            end();
-            vi.runAllTimers();
-            expect(world.listed('tab')).toEqual([]);
-        });
     });
 
     describe('over the store every tab shares', () => {
-        let storage: FakeCacheStorage;
         const tabs = new Map<string, EnvironmentInjector>();
 
         const openTab = (id: string): AttachmentUrlCache => {
             const injector = createEnvironmentInjector(
-                [
-                    AttachmentUrlCache,
-                    AttachmentStoreEviction,
-                    { provide: OpenWindowsService, useValue: world.open(id) },
-                    { provide: SentinelAuthService, useValue: authentication },
-                ],
+                [AttachmentUrlCache, AttachmentByteStore],
                 TestBed.inject(EnvironmentInjector),
             );
             tabs.set(id, injector);
@@ -269,205 +197,94 @@ describe('AttachmentUrlCache', () => {
         const closeTab = (id: string): void => {
             tabs.get(id)?.destroy();
             tabs.delete(id);
-            world.drop(id);
-        };
-        const settle = async (): Promise<void> => {
-            for (let round = 0; round < 3; round++) {
-                TestBed.tick();
-                await new Promise<void>((resolve) => setImmediate(resolve));
-            }
-        };
-        /** Lets time pass with heartbeats, so the oldest window sweeps on the way. */
-        const pass = async (milliseconds: number): Promise<void> => {
-            vi.advanceTimersByTime(milliseconds);
-            world.heartbeat();
-            await settle();
         };
         const resolveFile = (cache: AttachmentUrlCache, loader = vi.fn(load())): ReturnType<typeof vi.fn> => {
             cache.resolve(definitionId, 'file', 'hash', loader).subscribe();
             return loader;
         };
-        const isStored = (): boolean => storage.stores.has(`crczp-attachments-5.${definitionId}`);
+        const stored = async (): Promise<number> => (await storedRecords()).length;
 
         beforeEach(() => {
-            storage = new FakeCacheStorage();
-            vi.stubGlobal('caches', storage);
-            vi.stubGlobal('Response', FakeResponse);
             TestBed.configureTestingModule({ providers: [{ provide: SentinelAuthService, useValue: authentication }] });
         });
 
-        afterEach(() => {
+        afterEach(async () => {
             tabs.forEach((injector) => injector.destroy());
             tabs.clear();
+            if (await Dexie.exists(ATTACHMENT_DATABASE_NAME)) {
+                const database = await new Dexie(ATTACHMENT_DATABASE_NAME).open();
+                await database.table('attachments').clear();
+                database.close();
+            }
         });
 
         it('reuses the stored bytes after a reload without downloading', async () => {
             const first = openTab('first');
             first.hold(definitionId);
             const firstLoader = resolveFile(first);
-            await settle();
-            expect(firstLoader).toHaveBeenCalledOnce();
+            await vi.waitFor(() => expect(firstLoader).toHaveBeenCalledOnce());
+            await vi.waitFor(async () => expect(await stored()).toBe(1));
 
             closeTab('first');
             const reloaded = openTab('reloaded');
             reloaded.hold(definitionId);
             const loader = resolveFile(reloaded);
-            await settle();
 
+            await vi.waitFor(() => expect(created).toBe(2));
             expect(loader).not.toHaveBeenCalled();
-            expect(created).toBe(2);
         });
 
         it('lets a second tab read the bytes the first one stored', async () => {
             const first = openTab('first');
             first.hold(definitionId);
             resolveFile(first);
-            await settle();
+            await vi.waitFor(async () => expect(await stored()).toBe(1));
 
             const second = openTab('second');
             second.hold(definitionId);
-            await settle();
 
-            expect(second.has(definitionId, 'file', 'hash')).toBe(true);
+            await vi.waitFor(() => expect(second.has(definitionId, 'file', 'hash')).toBe(true));
             const secondLoader = resolveFile(second);
-            await settle();
+            await vi.waitFor(() => expect(created).toBe(2));
             expect(secondLoader).not.toHaveBeenCalled();
-            expect(created).toBe(2);
-        });
-
-        it('evicts a definition once no open tab has listed it for the grace period', async () => {
-            const first = openTab('first');
-            const endFirst = first.hold(definitionId);
-            resolveFile(first);
-            vi.advanceTimersByTime(1);
-            openTab('second');
-            await settle();
-
-            endFirst();
-            vi.runAllTimers();
-            closeTab('first');
-            await settle();
-            expect(isStored()).toBe(true);
-
-            await pass(ATTACHMENT_EVICTION_GRACE_MS - 1);
-            expect(isStored()).toBe(true);
-
-            await pass(1);
-            expect(isStored()).toBe(false);
-        });
-
-        it('keeps the bytes while another tab lists the definition', async () => {
-            const first = openTab('first');
-            first.hold(definitionId);
-            resolveFile(first);
-            vi.advanceTimersByTime(1);
-            openTab('second').hold(definitionId);
-            await settle();
-
-            closeTab('first');
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
-
-            expect(isStored()).toBe(true);
-        });
-
-        it("evicts a crashed tab's definitions once its window timed out", async () => {
-            openTab('survivor');
-            vi.advanceTimersByTime(1);
-            const crashing = openTab('crashing');
-            crashing.hold(definitionId);
-            resolveFile(crashing);
-            await settle();
-
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
-            expect(isStored()).toBe(true);
-
-            closeTab('crashing');
-            await pass(0);
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
-            expect(isStored()).toBe(false);
-        });
-
-        it('leaves eviction to the oldest window', async () => {
-            openTab('oldest');
-            vi.advanceTimersByTime(1);
-            openTab('younger');
-            const closing = openTab('closing');
-            closing.hold(definitionId);
-            resolveFile(closing);
-            await settle();
-            const evictions = vi.spyOn(storage, 'delete');
-
-            closeTab('closing');
-            await pass(0);
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
-
-            expect(isStored()).toBe(false);
-            expect(evictions).toHaveBeenCalledOnce();
-        });
-
-        it('names the caches by the signed-in user', async () => {
-            const tab = openTab('tab');
-            tab.hold(definitionId);
-            resolveFile(tab);
-            await settle();
-
-            expect([...storage.stores.keys()]).toEqual([`crczp-attachments-5.${definitionId}`]);
         });
 
         it("does not read another user's stored bytes", async () => {
             const first = openTab('first');
             first.hold(definitionId);
             resolveFile(first);
-            await settle();
+            await vi.waitFor(async () => expect(await stored()).toBe(1));
             closeTab('first');
 
-            authentication.activeUser$.next({ id: 6 });
+            authentication.activeUser$.next({ id: 6 } as User);
             const other = openTab('other');
             other.hold(definitionId);
             const loader = resolveFile(other);
-            await settle();
 
-            expect(loader).toHaveBeenCalledOnce();
-            expect(storage.stores.has(`crczp-attachments-6.${definitionId}`)).toBe(true);
+            await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce());
+            await vi.waitFor(async () => expect((await storedRecords()).map((record) => record.userId).sort()).toEqual(['5', '6']));
         });
 
-        it("evicts only the signed-in user's unlisted caches", async () => {
-            storage.stores.set(`crczp-attachments-6.${definitionId}`, new Map());
+        it('marks the bytes stored by a view inside a training run with the run', async () => {
+            const tab = openTab('tab');
+            tab.hold(definitionId, 30);
+            resolveFile(tab);
+
+            await vi.waitFor(async () => expect((await storedRecords())[0]?.runId).toBe(30));
+        });
+
+        it('still hands out the URL of downloaded bytes the storage refuses to keep', async () => {
+            vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+                throw new DOMException('Quota exceeded', 'QuotaExceededError');
+            });
             const tab = openTab('tab');
             tab.hold(definitionId);
-            resolveFile(tab);
-            await settle();
-            tab.hold(definitionId + 1)();
-            vi.runAllTimers();
-            await pass(0);
-            await pass(ATTACHMENT_EVICTION_GRACE_MS);
+            let url: string | undefined;
+            tab.resolve(definitionId, 'file', 'hash', load()).subscribe((value) => (url = value));
 
-            expect(storage.stores.has(`crczp-attachments-6.${definitionId}`)).toBe(true);
-        });
-
-        it('deletes the caches named without a user once at creation', async () => {
-            storage.stores.set(`crczp-attachments-${definitionId}`, new Map());
-            storage.stores.set('unrelated', new Map());
-
-            openTab('tab');
-            await settle();
-
-            expect([...storage.stores.keys()]).toEqual(['unrelated']);
-        });
-
-        it('deletes every stored attachment cache when the user signs out', async () => {
-            storage.stores.set(`crczp-attachments-6.${definitionId}`, new Map());
-            storage.stores.set('unrelated', new Map());
-            const tab = openTab('tab');
-            tab.hold(definitionId);
-            resolveFile(tab);
-            await settle();
-
-            authentication.activeUser$.next(undefined);
-            await settle();
-
-            expect([...storage.stores.keys()]).toEqual(['unrelated']);
+            await vi.waitFor(() => expect(url).toBe('blob:1'));
+            expect(tab.has(definitionId, 'file', 'hash')).toBe(true);
+            expect(await stored()).toBe(0);
         });
     });
 });
