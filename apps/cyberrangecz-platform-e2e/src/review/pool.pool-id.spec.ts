@@ -5,6 +5,7 @@ import { listAllocationUnits, snapshotAllocationUnits } from '../support/pages/p
 import { PoolDetailPage } from '../support/pages/pool/pool-detail-page';
 import { locateChainSandbox, type ChainSandbox } from '../support/pages/pool/review-sandbox';
 import { expectColumnSortability } from '../support/pages/review/sort-headers';
+import { readSandboxAccess } from '../support/runtime-configuration';
 import { readChainRecord } from '../support/shared-fixture';
 import { captureDownload, errorDialog, notificationPopups, pageTitle } from '../support/ui';
 
@@ -166,6 +167,10 @@ test.describe('pool.pool-id (allocated sandboxes)', () => {
 
         await test.step('reports the outcome of the copy VPN command row action without an error', async () => {
             const action = detail.table.rowAction(row, 'vpn_lock');
+            if (!(await readSandboxAccess(page)).vpn) {
+                await expect(action).toHaveCount(0);
+                return;
+            }
             await expect(action).toBeEnabled();
             await action.click();
             await expect(notificationPopups(page).first()).toBeVisible();

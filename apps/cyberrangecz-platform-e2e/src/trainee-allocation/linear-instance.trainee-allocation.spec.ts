@@ -3,6 +3,7 @@ import { entityName, expect, test } from '../support/fixtures';
 import { createPool, removePool } from '../support/pages/pool/pool-data';
 import { createTrainingInstance } from '../support/pages/training-instance/instance-data';
 import { InstanceOverviewPage } from '../support/pages/training-instance/instance-overview.page';
+import { readRuntimeConfiguration } from '../support/runtime-configuration';
 import { DAY_MILLISECONDS, fromNow } from '../support/time';
 import { hoverTooltipTrigger, visibleTooltip, wholeText } from '../support/ui';
 
@@ -51,8 +52,7 @@ async function openInstanceRow(page: Page, title: string) {
 
 test.describe('linear-instance trainee sandbox allocation, organiser side', () => {
     test('the runtime configuration switches trainee sandbox allocation on', async ({ page }) => {
-        const response = await page.request.get('/assets/config.json');
-        const configuration = (await response.json()) as { enableTraineeSandboxAllocation?: boolean };
+        const configuration = await readRuntimeConfiguration(page);
         expect(configuration.enableTraineeSandboxAllocation).toBe(true);
     });
 
