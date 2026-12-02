@@ -65,35 +65,27 @@ test.describe('own run of the browser (destructive)', () => {
         }
     }
 
-    test('archives the run, then deletes it with its sandbox', async ({ page, apiAs, shared, checkpoint }) => {
+    test('deletes the run with its sandbox', async ({ page, apiAs, shared, checkpoint }) => {
         test.setTimeout(MERGED_TEST_TIMEOUT_MILLISECONDS);
         const api = apiAs('trainingOrganizer');
         const table = SentinelTable.in(page);
         let run: OwnRunPayload | undefined;
 
-        await test.step('archives the run and shows it as archived on the runs page', async () => {
-            await api.training.patch(`/training-runs/${runId}/archive`);
+        await test.step('deletes the run with its sandbox through the runs page', async () => {
             run = await readOwnRun(api, shared.trainingInstance.id);
-            expect(run?.state).toBe('ARCHIVED');
+            expect(run, 'run still listed before the delete').toBeDefined();
             await page.goto(`/linear-instance/${shared.trainingInstance.id}/runs`);
             await table.waitUntilLoaded();
-            const row = table.rowByText(run?.participant_ref.full_name ?? '');
-            await expect(await table.cell(row, /^run state$/i)).toHaveText(/archived/i);
-            await checkpoint(page, 'own run archived');
-        });
-
-        await test.step('deletes the archived run with its sandbox through the runs page', async () => {
-            expect(run, 'archived run still listed before the delete').toBeDefined();
             expect(runAllocationUnitId, 'sandbox the platform assigned to the run').toBeDefined();
             const playerName = run?.participant_ref.full_name ?? '';
             await table.rowAction(table.rowByText(playerName), 'delete').click();
             const dialog = new ConfirmationDialog(page, 'Delete Sandbox Instance');
             await expect(dialog.message).toHaveText(
-                `Delete the archived training run of player "${playerName}" and its previous sandbox instance? Archiving the run kept the sandbox instance; this deletes it.`,
+                `Do you want to delete sandbox instance and training run of player "${playerName}"?`,
             );
             await dialog.confirm();
             await expect(
-                notificationPopups(page).filter({ hasText: 'Deleting of sandbox instance started' }),
+                notificationPopups(page).filter({ hasText: 'Deleting of training run started' }),
             ).toBeVisible();
             await expect(errorDialog(page)).toHaveCount(0);
             await expect(table.rowByText(playerName)).toHaveCount(0);

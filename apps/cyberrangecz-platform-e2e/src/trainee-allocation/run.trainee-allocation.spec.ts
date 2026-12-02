@@ -11,17 +11,22 @@ import { importDefinitionBody } from '../support/pages/training-definition/train
 import { createTrainingInstance } from '../support/pages/training-instance/instance-data';
 import { SHARED_TRAINING_LEVELS, trainingImportWithoutAttachments } from '../support/scenario/shared-training-loader';
 import { DAY_MILLISECONDS, fromNow } from '../support/time';
-import { ConfirmationDialog, notificationMenu, openNotificationMenu } from '../support/ui';
+import { ConfirmationDialog, errorDialog, notificationMenu, openNotificationMenu } from '../support/ui';
 
-const MESSAGES = {
-    preparing: 'Your sandbox is not ready yet.',
-    blocked: 'You can have only one sandbox at a time.',
-    missing: 'This training run has no sandbox any more.',
+const NOTICES = {
+    preparing: { title: 'Sandbox Not Ready', message: 'Your sandbox is not ready yet.' },
+    blocked: { title: 'Sandbox Limit Reached', message: 'You can have only one sandbox at a time.' },
+    replaced: {
+        title: 'New Sandbox Being Prepared',
+        message: 'The previous sandbox of this training run is gone, and a new one is being prepared.',
+    },
 };
 /** How far in the past a started instance starts, within what the training service accepts despite clock skew. */
 const STARTED_OFFSET_MILLISECONDS = -15_000;
 /** Lifetime of the instance that has to have ended by the last test. */
 const ENDING_INSTANCE_MILLISECONDS = 60_000;
+/** How long after the end of an instance its token is still accepted, so that a refusal names the end. */
+const JUST_ENDED_OFFSET_MILLISECONDS = 3_000;
 /** How long an instance has to be over before entering it is refused. */
 const ENDED_GRACE_MILLISECONDS = 2.5 * 60_000;
 const SANDBOX_REMOVAL_MILLISECONDS = 120_000;
@@ -108,12 +113,17 @@ async function submitToken(page: Page, token: string): Promise<RunOverviewPage> 
     return overview;
 }
 
-/** Expects the sandbox wait notice dialog with the message, then closes it. */
-async function dismissWaitNotice(page: Page, message: string): Promise<void> {
+/**
+ * Expects the sandbox wait notice dialog with the title and the start of the message, then closes
+ * it with the Close button and expects the access token form to take the keyboard focus.
+ */
+async function dismissWaitNotice(page: Page, notice: { title: string; message: string }, closing = 'Close'): Promise<void> {
     const dialog = new ConfirmationDialog(page);
-    await expect(dialog.message).toHaveText(new RegExp(`^${message}`));
-    await dialog.cancel();
+    await expect(dialog.title).toHaveText(notice.title);
+    await expect(dialog.message).toHaveText(new RegExp(`^${notice.message}`));
+    await dialog.root.getByRole('button', { name: closing, exact: true }).click();
     await expect(dialog.root).toBeHidden();
+    await expect(new RunOverviewPage(page).prefixInput).toBeFocused();
 }
 
 async function openOverview(page: Page): Promise<RunOverviewPage> {
@@ -144,6 +154,23 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         expect(await activeSandboxCount()).toBe(0);
     });
 
+    test('an instance that has just ended refuses a new run with one error dialog naming the end and allocates nothing', async ({
+        page,
+    }) => {
+        await page.waitForTimeout(Math.max(0, instances.ending.endTime.getTime() + JUST_ENDED_OFFSET_MILLISECONDS - Date.now()));
+
+        const answered = nextAccessResponse(page);
+        await submitToken(page, instances.ending.accessToken);
+        const answer = await answered;
+
+        expect(answer.status()).toBe(409);
+        expect(await answer.text()).toContain('can no longer be started or resumed');
+        await expect(errorDialog(page)).toHaveCount(1);
+        await expect(errorDialog(page)).toContainText('Accessing training run');
+        await expect(errorDialog(page)).toContainText('can no longer be started or resumed');
+        expect(await activeSandboxCount()).toBe(0);
+    });
+
     test('entering a token of a not managed instance redirects to the preparing wait and builds one sandbox', async ({
         page,
         apiAs,
@@ -154,7 +181,7 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         expect((await answered).status()).toBe(200);
 
         await expect(page).toHaveURL(/\/run\?sandbox=preparing$/);
-        await dismissWaitNotice(page, MESSAGES.preparing);
+        await dismissWaitNotice(page, NOTICES.preparing);
         await expect(overview.ownSandboxes).toBeVisible();
         await expect(overview.ownSandboxOf(instances.selfAllocated.title)).toContainText(
             /Waiting to be built|Being built, stage \d of \d/,
@@ -200,8 +227,12 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         const overview = await submitToken(page, instances.other.accessToken);
         expect((await answered).status()).toBe(200);
 
-        await expect(page).toHaveURL(/\/run\?sandbox=blocked$/);
-        await dismissWaitNotice(page, MESSAGES.blocked);
+        await expect(page).toHaveURL(/\/run\?sandbox=blocked&blockedBy=.+&blockedState=ready$/);
+        await dismissWaitNotice(
+            page,
+            { ...NOTICES.blocked, message: `${NOTICES.blocked.message} Finish your training run in "${instances.selfAllocated.title}"` },
+            'Enter access token',
+        );
         await expect(await overview.exactRowOf(instances.other.title)).toHaveCount(0);
         expect(await activeSandboxCount()).toBe(1);
     });
@@ -255,14 +286,18 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         expect(await activeSandboxCount()).toBe(0);
     });
 
-    test('resuming a run whose sandbox was removed shows the missing wait and allocates nothing', async ({ page }) => {
+    test('resuming a run whose sandbox was removed allocates a replacement and says the old sandbox is gone', async ({
+        page,
+        apiAs,
+    }) => {
+        await awaitRamHeadroom(apiAs('sandboxOrganizer').sandbox);
         const overview = await openOverview(page);
 
         await overview.resumeAction(await overview.exactRowOf(instances.selfAllocated.title)).click();
 
-        await expect(page).toHaveURL(/\/run\?sandbox=missing$/);
-        await dismissWaitNotice(page, MESSAGES.missing);
-        expect(await activeSandboxCount()).toBe(0);
+        await expect(page).toHaveURL(/\/run\?sandbox=replaced$/);
+        await dismissWaitNotice(page, NOTICES.replaced);
+        expect(await activeSandboxCount()).toBe(1);
     });
 
     test('entering the token again allocates one new sandbox, even when submitted twice in a row, and going back keeps it single', async ({
@@ -307,6 +342,20 @@ test.describe('run trainee sandbox allocation, trainee side', () => {
         await submitToken(page, instances.other.accessToken);
         expect((await answered).status()).toBe(200);
         await expect(page).toHaveURL(/\/run\?sandbox=preparing$/);
+    });
+
+    test('entering the token of a finished run opens its results and allocates nothing', async ({ page }) => {
+        const before = await activeSandboxCount();
+
+        const answered = nextAccessResponse(page);
+        await submitToken(page, instances.selfAllocated.accessToken);
+        const body = (await (await answered).json()) as { run_completed?: boolean; training_run_id?: number; abstract_level_dto?: unknown };
+
+        expect(body.run_completed).toBe(true);
+        expect(body.abstract_level_dto).toBeUndefined();
+        await expect(page).toHaveURL(new RegExp(`/run/linear/${body.training_run_id}/results$`));
+        await expect(errorDialog(page)).toHaveCount(0);
+        expect(await activeSandboxCount()).toBe(before);
     });
 
     test('a managed instance is entered at a level immediately, without self-allocation', async ({ page, apiAs }) => {
