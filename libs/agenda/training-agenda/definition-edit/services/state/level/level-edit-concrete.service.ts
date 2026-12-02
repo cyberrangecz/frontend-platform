@@ -51,7 +51,11 @@ export class LevelEditConcreteService extends LevelEditService {
      */
     onActiveLevelChanged(level: Level): void {
         const levels = [...this.levelsSubject$.getValue()];
-        levels[this.activeStepSubject$.getValue()] = level;
+        const activeStep = this.activeStepSubject$.getValue();
+        if (levels[activeStep] !== level) {
+            return; // drops a late emission from the previously shown level form
+        }
+        levels[activeStep] = level;
         this.applyChange(levels);
     }
 
