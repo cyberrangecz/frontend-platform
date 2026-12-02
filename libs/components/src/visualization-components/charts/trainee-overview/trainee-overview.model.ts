@@ -33,8 +33,10 @@ export interface LevelProgress {
 export interface TraineeRow {
     /** Identifier of the training run this row represents. */
     readonly runId: number;
-    /** Trainee display name. */
+    /** Trainee full name; the sort key. */
     readonly name: string;
+    /** Trainee name rendered on screen; abridged when the full name is very long. */
+    readonly displayName: string;
     /** Trainee login handle. */
     readonly login: string;
     /** Trainee email address. */

@@ -25,6 +25,7 @@ import {
     CsvExportable,
     ECHARTS_CORE_PROVIDER,
     EchartsChartBase,
+    formatChartNumber,
     mergeSourceStatuses,
     PALETTE,
     QuerySource,
@@ -260,7 +261,7 @@ function buildChartOptions(
                 name: 'Trainees',
                 nameTextStyle: { color: mutedText, align: 'left' },
                 minInterval: 1,
-                axisLabel: { color: mutedText },
+                axisLabel: { color: mutedText, formatter: formatChartNumber },
                 splitLine: { lineStyle: { color: gridLine } },
             },
             series: [

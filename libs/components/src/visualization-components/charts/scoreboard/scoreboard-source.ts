@@ -11,6 +11,7 @@ import {
 import {
     createQuerySource,
     QuerySource,
+    formatTraineeDisplayName,
     queryLatestRunScoreMaps,
     RichTooltipModel,
     RunState,
@@ -65,6 +66,8 @@ export interface ScoreboardRawRow {
     readonly userId: number;
     /** Resolved display name, falling back to login then numeric id string. */
     readonly traineeName: string;
+    /** Name rendered on screen; abridged when the full name is very long. */
+    readonly traineeDisplayName: string;
     /** Resolved login (for CSV). */
     readonly traineeLogin: string;
     /** Resolved email (for CSV). */
@@ -101,6 +104,8 @@ export interface ScoreboardRow {
     readonly userId: number;
     /** Resolved display name, falling back to login then numeric id string. */
     readonly traineeName: string;
+    /** Name rendered on screen; abridged when the full name is very long. */
+    readonly traineeDisplayName: string;
     /** Resolved login (for CSV). */
     readonly traineeLogin: string;
     /** Resolved email (for CSV). */
@@ -188,7 +193,7 @@ function buildScoreboardQuery(
  *
  * @param rows  Array with exactly one element — the combined run and score data.
  */
-function extractRunRows(rows: readonly ScoreboardAggregateRow[]): readonly Omit<ScoreboardRawRow, 'traineeName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[] {
+function extractRunRows(rows: readonly ScoreboardAggregateRow[]): readonly Omit<ScoreboardRawRow, 'traineeName' | 'traineeDisplayName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[] {
     const combined = rows[0];
     if (!combined) return [];
 
@@ -218,7 +223,7 @@ function extractRunRows(rows: readonly ScoreboardAggregateRow[]): readonly Omit<
  * @param resolver  Entity resolver service for user lookups.
  */
 function resolveTraineeNames(
-    runRows: readonly Omit<ScoreboardRawRow, 'traineeName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[],
+    runRows: readonly Omit<ScoreboardRawRow, 'traineeName' | 'traineeDisplayName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[],
     resolver: EntityResolverService,
 ): Observable<ScoreboardRawRow[]> {
     if (runRows.length === 0) {
@@ -234,6 +239,7 @@ function resolveTraineeNames(
                 return {
                     ...row,
                     traineeName: user?.name ?? user?.login ?? String(row.userId),
+                    traineeDisplayName: formatTraineeDisplayName(user) ?? user?.login ?? String(row.userId),
                     traineeLogin: user?.login ?? '',
                     traineeEmail: user?.mail ?? '',
                     traineePicture: user?.picture ?? '',

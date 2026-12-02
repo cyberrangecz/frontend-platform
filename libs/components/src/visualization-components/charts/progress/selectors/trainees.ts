@@ -1,3 +1,4 @@
+import { formatTraineeDisplayName } from '../../shared/trainee/trainee-display-name';
 import { BarWithLag } from '../types/bar.types';
 import { asTraineeId, TraineeId } from '../types/ids.types';
 import { TraineeVm } from '../types/view-model.types';
@@ -18,7 +19,7 @@ import { TraineeVm } from '../types/view-model.types';
  *
  * Trainee identity is read from the bar's resolved `user` field:
  *   - id       → `user.id` (branded via `asTraineeId`)
- *   - name     → `user.name`
+ *   - name     → `user.name`, abridged by `formatTraineeDisplayName`
  *   - avatar   → `user.picture` (raw base64; option-builder prepends
  *                `data:image/png;base64,` before rendering)
  *
@@ -41,7 +42,7 @@ export function trainees(
         result.push({
             id: traineeId,
             rowIndex: result.length,
-            displayName: bar.user.name,
+            displayName: formatTraineeDisplayName(bar.user) ?? bar.user.name,
             avatarDataUrl: bar.user.picture ?? '',
             isFavourited: favorites.has(traineeId),
         });

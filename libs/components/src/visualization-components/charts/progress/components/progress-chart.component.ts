@@ -660,8 +660,9 @@ export class ProgressChartComponent extends EchartsChartBase {
     /**
      * Starts the axis-padding watchdog. Runs outside Angular; when the remaining
      * right-padding (axisEnd − now) drops below the refresh threshold it re-enters
-     * the zone and calls `feed.refreshAxisNow()` to advance the axis end ahead of
-     * the current time. Replaces any watchdog already running.
+     * the zone and calls `feed.refreshAxisNow()`, which advances the axis end ahead
+     * of the current time while the instance has no events or a run is running.
+     * Replaces any watchdog already running.
      */
     private startWatchdog(): void {
         this.stopWatchdog();

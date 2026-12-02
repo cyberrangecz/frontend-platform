@@ -200,6 +200,7 @@ export class TraineeOverviewComponent {
         return {
             runId: raw.runId,
             name: raw.traineeName,
+            displayName: raw.traineeDisplayName,
             login: raw.traineeLogin,
             email: raw.traineeEmail,
             picture: raw.traineePicture,

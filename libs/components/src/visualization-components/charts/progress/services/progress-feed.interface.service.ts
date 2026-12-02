@@ -84,7 +84,8 @@ export abstract class ProgressFeedService {
 
     /**
      * Refreshes the axis now-anchor to the current wall-clock time so
-     * that the next view-model emission carries a fresh `axis.endMs`.
+     * that, while the instance has no events or a run is running, the next view-model emission
+     * carries a fresh `axis.endMs`.
      * Called by the chart renderer's watchdog when the remaining right-
      * padding (axisEnd − now) drops below the refresh threshold.
      */

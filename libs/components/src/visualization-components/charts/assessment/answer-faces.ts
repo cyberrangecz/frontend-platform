@@ -110,7 +110,7 @@ function toAvatarFaces(
         }
         faces.push({
             runId,
-            name: trainee.name,
+            name: trainee.displayName,
             picture: trainee.picture,
             emphasis: emphasisFor(highlight, runId) ?? 'none',
         });
