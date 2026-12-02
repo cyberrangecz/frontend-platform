@@ -14,6 +14,10 @@ import { freshStorageState } from '../../support/fresh-storage-state';
 import { expect, test } from '../../support/fixtures';
 import { ATTACHMENTS } from '../../support/scenario/attachment-fixtures';
 import { openExisting, openInfoEditor } from '../../support/pages/training-definition/attachment-editor-session';
+import {
+    definitionWithInfoLevel,
+    importDefinitionBody,
+} from '../../support/pages/training-definition/training-definition-data';
 import type { MarkdownEditorFrame } from '../../support/pages/training-definition/markdown-editor-frame';
 import { logoutMenuItem, openUserMenu, waitForPageReady } from '../../support/ui';
 
@@ -204,13 +208,14 @@ test.describe('linear-definition.attachments browser store', () => {
                 ? route.fulfill({ status: 200, contentType: image.mimeType, body: image.bytes })
                 : route.fallback(),
         );
-        const { frame, definitionId } = await openInfoEditor(
-            page,
+        const definition = await importDefinitionBody(
             apiAs('trainingDesigner'),
-            uniqueName('attachments-store-poster'),
-            video.reference,
+            definitionWithInfoLevel(uniqueName('attachments-store-poster'), video.reference),
             [video],
+            () => ({ poster: image.bytes.toString('base64') }),
         );
+        const definitionId = definition.id;
+        const { frame } = await openExisting(page, definitionId);
         await frame.previewTab.click();
         await expect(frame.cardOf(video)).toHaveAttribute('data-poster', 'stored');
         await expect.poll(async () => (await storedRecordsOf(page, video.hash, 'poster')).length).toBe(1);
