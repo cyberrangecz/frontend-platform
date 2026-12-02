@@ -7,6 +7,7 @@ import { TraineeRunPage } from '../support/pages/run/trainee-run-page';
 import { AllocateDialog, waitForAllocationResponse } from '../support/pages/pool/allocate-dialog';
 import { type AllocationUnitRecord, keepOrRemoveAllocationUnit } from '../support/pages/pool/pool-data';
 import { PoolDetailPage } from '../support/pages/pool/pool-detail-page';
+import { ATTACHMENTS } from '../support/scenario/attachment-fixtures';
 import {
     SHARED_TRAINING_ANSWERS,
     SHARED_TRAINING_HINTS,
@@ -77,14 +78,15 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await dialog.allocateButton.click();
         }
         const response = await allocationResponse;
-        expect(response.status()).toBe(200);
+        expect(response.status()).toBe(201);
         if (sendsCount) {
             expect(new URL(response.request().url()).searchParams.get('count')).toBe('1');
         }
-        const units = (await response.json()).results as AllocationUnitRecord[];
-        expect(units, 'exactly one allocation unit created').toHaveLength(1);
+        const units = (await response.json()) as AllocationUnitRecord[];
+        expect(units[0], 'an allocation unit created').toBeDefined();
         allocationUnitId = units[0]!.id;
         writeChainRecord(browserKey, { poolId: shared.pool.id, allocationUnitId });
+        expect(units, 'exactly one allocation unit created').toHaveLength(1);
 
         await waitForNotification(page, /Allocation of (specified sandboxes of )?pool \d+/);
         await expect(poolPage.rowOf(allocationUnitId)).toBeVisible({ timeout: 60_000 });
@@ -215,6 +217,15 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[0]!);
             await expect(run.markdown).toContainText('This training is played by the e2e suite.');
             await expect(run.topologyToggle).toHaveCount(0);
+            await expect(run.attachmentImage).toBeVisible();
+            await expect
+                .poll(() => run.attachmentImage.evaluate((image: HTMLImageElement) => image.naturalWidth))
+                .toBeGreaterThan(0);
+            await expect(run.audioCard.getByRole('button', { name: /play/i })).toBeVisible();
+            await expect(run.audioCard.getByRole('slider', { name: 'Seek' })).toBeVisible();
+            await expect(run.videoCard).toBeVisible();
+            await expect(run.textCard).toContainText(ATTACHMENTS.text.fileName);
+            await expect(run.textCard).toContainText('mode: attachment');
             await checkpoint(page, 'info level');
             await run.button('Next').click();
         });
