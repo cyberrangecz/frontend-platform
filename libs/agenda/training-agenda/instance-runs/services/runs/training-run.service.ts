@@ -1,20 +1,18 @@
 import { inject, Injectable } from '@angular/core';
 import { OffsetPaginationEvent } from '@crczp/utils';
 import { LinearRunApi, LinearTrainingInstanceApi, TrainingRunSort } from '@crczp/training-api';
-import { TrainingRun, TrainingRunStateEnum } from '@crczp/training-model';
-import { EMPTY, Observable, of, throwError } from 'rxjs';
-import { catchError, defaultIfEmpty, switchMap, tap } from 'rxjs/operators';
-import { SandboxAllocationUnitsApi, SandboxInstanceApi } from '@crczp/sandbox-api';
+import { TrainingRun } from '@crczp/training-model';
+import { EMPTY, Observable, of } from 'rxjs';
+import { switchMap, tap } from 'rxjs/operators';
 import { MatDialog } from '@angular/material/dialog';
 import {
     SentinelConfirmationDialogComponent,
     SentinelConfirmationDialogConfig,
     SentinelDialogResultEnum
 } from '@sentinel/components/dialogs';
-import { SandboxInstance } from '@crczp/sandbox-model';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { OffsetPaginatedElementsPollingService } from '@sentinel/common';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of layer between component and API service.
@@ -27,11 +25,8 @@ export class TrainingRunService extends OffsetPaginatedElementsPollingService<
 > {
     private trainingInstanceApi = inject(LinearTrainingInstanceApi);
     private trainingRunApi = inject(LinearRunApi);
-    private sauApi = inject(SandboxAllocationUnitsApi);
-    private sandboxApi = inject(SandboxInstanceApi);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastTrainingInstanceId: number;
     private readonly loadingTracker = new LoadingTracker();
@@ -66,10 +61,7 @@ export class TrainingRunService extends OffsetPaginatedElementsPollingService<
         );
     }
 
-    delete(
-        trainingRun: TrainingRun,
-        localEnvironment: boolean,
-    ): Observable<any> {
+    delete(trainingRun: TrainingRun): Observable<any> {
         return this.displayDeleteSandboxDialog(trainingRun).pipe(
             switchMap((result) =>
                 result === SentinelDialogResultEnum.CONFIRMED
@@ -77,13 +69,6 @@ export class TrainingRunService extends OffsetPaginatedElementsPollingService<
                     : EMPTY,
             ),
             switchMap(() => this.callApiToDeleteRun(trainingRun)),
-            switchMap(() =>
-                localEnvironment
-                    ? of(undefined)
-                    : this.callApiToDeleteSandbox(trainingRun).pipe(
-                          defaultIfEmpty(undefined),
-                      ),
-            ),
             switchMap(() =>
                 this.getAll(this.lastTrainingInstanceId, this.lastPagination),
             ),
@@ -98,6 +83,7 @@ export class TrainingRunService extends OffsetPaginatedElementsPollingService<
             .getAssociatedTrainingRuns(
                 this.lastTrainingInstanceId,
                 this.lastPagination,
+                true,
             )
             .pipe(tap({ error: () => this.onGetAllError() }));
     }
@@ -129,59 +115,17 @@ export class TrainingRunService extends OffsetPaginatedElementsPollingService<
 
     private deleteConfirmationMessage(trainingRun: TrainingRun): string {
         const playerName = trainingRun?.player?.name;
-        return trainingRun.state === TrainingRunStateEnum.ARCHIVED
-            ? `Delete the archived training run of player "${playerName}" and its previous sandbox instance? Archiving the run kept the sandbox instance; this deletes it.`
-            : `Do you want to delete sandbox instance and training run of player "${playerName}"?`;
-    }
-
-    private callApiToDeleteSandbox(trainingRun: TrainingRun): Observable<any> {
-        const sandboxId =
-            trainingRun.sandboxInstanceId ??
-            trainingRun.previousSandboxInstanceId;
-        if (!sandboxId) {
-            return EMPTY;
-        }
-        let sandboxToDelete: SandboxInstance;
-        return this.sandboxApi.getSandbox(sandboxId).pipe(
-            catchError((error) =>
-                error?.status === 404 ? EMPTY : throwError(() => error),
-            ),
-            tap((sandbox) => (sandboxToDelete = sandbox)),
-            switchMap(() =>
-                this.sandboxApi.unlockSandbox(sandboxToDelete.allocationUnitId),
-            ),
-            switchMap(() =>
-                this.sauApi.createCleanupRequest(
-                    sandboxToDelete.allocationUnitId,
-                ),
-            ),
-            tap(
-                () =>
-                    this.notificationService.emit(
-                        'success',
-                        'Deleting of sandbox instance started',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting sandbox instance',
-                    ),
-            ),
-        );
+        return `Do you want to delete sandbox instance and training run of player "${playerName}"?`;
     }
 
     private callApiToDeleteRun(trainingRun: TrainingRun): Observable<any> {
         return this.trainingRunApi.delete(trainingRun.id, true).pipe(
+            withErrorTitle('Deleting training run'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Deleting of training run started',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting training run',
                     ),
             ),
         );

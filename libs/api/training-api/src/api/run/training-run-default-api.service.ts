@@ -276,14 +276,6 @@ export class TrainingRunDefaultApi extends LinearRunApi {
     }
 
     /**
-     * Sends http request to archive training run
-     * @param trainingRunId id of a training run which should be archived
-     */
-    archive(trainingRunId: number): Observable<any> {
-        return this.http.patch(`${this.apiUrl}/${trainingRunId}/archive`, null);
-    }
-
-    /**
      * Sends http request to move to specified finished level
      * @param trainingRunId id of a training run in which level should be accessed
      * @param levelId id of a level, which to be switched to

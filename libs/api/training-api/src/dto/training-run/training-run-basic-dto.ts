@@ -5,7 +5,7 @@ import { UserRefDtoSchema } from '../user/user-ref-dto';
 
 export class TrainingRunBasicDto extends Z.class({
     id: idSchema,
-    state: z.enum(['RUNNING', 'FINISHED', 'ARCHIVED']),
+    state: z.enum(['RUNNING', 'FINISHED']),
     start_time: z.coerce.date(),
     end_time: z.coerce.date(),
     participant_ref: UserRefDtoSchema,

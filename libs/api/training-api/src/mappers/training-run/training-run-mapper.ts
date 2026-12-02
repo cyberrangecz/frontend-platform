@@ -38,8 +38,6 @@ export class TrainingRunMapper {
                 return TrainingRunStateEnum.RUNNING;
             case TrainingRunDTOStateEnum.FINISHED:
                 return TrainingRunStateEnum.FINISHED;
-            case TrainingRunDTOStateEnum.ARCHIVED:
-                return TrainingRunStateEnum.ARCHIVED;
             default: {
                 console.error(`Unsupported training run state of value: ${state}`);
                 return undefined;
