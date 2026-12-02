@@ -9,6 +9,7 @@ export { type BatchFetcher, type EntityRegistryEntry, ENTITY_REGISTRY } from './
 export { EventFetchApi, type EventFetchParams } from './lib/sync/event-fetch-api';
 export { CacheSyncService } from './lib/sync/sync.interface';
 export { SyncService } from './lib/sync/impl/sync.service';
+export { StaleRunReconciler } from './lib/broker/impl/stale-run-reconciler';
 export { DataBrokerService } from './lib/broker/broker.interface';
 export { provideDataBroker, provideEventBroker, provideEventCache } from './lib/broker/provide-event-broker';
 export { createSqliteEventDb, type CreateSqliteEventDbOptions } from './lib/broker/create-sqlite-event-db';

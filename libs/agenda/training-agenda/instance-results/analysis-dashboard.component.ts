@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { from } from 'rxjs';
 import {
@@ -9,6 +9,7 @@ import {
     SegmentedToggleComponent,
     SegmentedToggleOption,
 } from '@crczp/components';
+import { StaleRunReconciler } from '@crczp/event-query-engine';
 import { TrainingInstance } from '@crczp/training-model';
 import { AggregatedViewComponent } from './views/aggregated-view.component';
 import { IndividualViewComponent } from './views/individual-view.component';
@@ -75,6 +76,8 @@ function buildFragment(view: DashboardView, runId: number | null): string {
 export class AnalysisDashboardComponent {
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
+    private readonly staleRunReconciler = inject(StaleRunReconciler);
+    private readonly destroyRef = inject(DestroyRef);
 
     readonly instanceId = input.required<InstanceId, InstanceId | string | number>({
         transform: (value) => asInstanceId(Number(value)),
@@ -105,6 +108,15 @@ export class AnalysisDashboardComponent {
         { value: 'individual', label: 'Individual', icon: 'person' },
         { value: 'assessment', label: 'Assessment', icon: 'assignment' },
     ] satisfies readonly SegmentedToggleOption[];
+
+    constructor() {
+        effect(() => {
+            const instanceId = this.instanceId();
+            untracked(() =>
+                this.staleRunReconciler.reconcile(instanceId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(),
+            );
+        });
+    }
 
     protected onViewChanged(view: string): void {
         this.navigateToFragment(buildFragment(view as DashboardView, this.selectedRunId()));
