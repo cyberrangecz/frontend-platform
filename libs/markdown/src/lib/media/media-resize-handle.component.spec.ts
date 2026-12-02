@@ -44,9 +44,9 @@ describe('MediaResizeHandleComponent', () => {
 
     afterEach(() => vi.restoreAllMocks());
 
-    it('is the plain grip, with no readout of its own', () => {
-        expect(handle.querySelector('.resize-handle-grip')).not.toBeNull();
-        expect(handle.textContent?.trim()).toBe('drag_handle');
+    it('is a bare bracket, with no content or readout of its own', () => {
+        expect(handle.childElementCount).toBe(0);
+        expect(handle.textContent?.trim()).toBe('');
     });
 
     it('announces its range and the shown width before any resize', () => {

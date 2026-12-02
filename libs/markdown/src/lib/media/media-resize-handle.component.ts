@@ -1,20 +1,24 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, output, signal } from '@angular/core';
-import { MatIconModule } from '@angular/material/icon';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, input, output, signal } from '@angular/core';
+import { MatTooltip } from '@angular/material/tooltip';
 import { MediaSizeLimits } from './media-size-limits';
 import { moveSessionTo, ResizeSession, startSession, widthAfterKey, widthAfterPointer } from './resize-session';
+
+/** Hover message of a handle whose card has only one width it may be shown at. */
+const FIXED_SIZE_MESSAGE = "Resolution too small, can't scale";
 
 /**
  * Corner handle that sets the display width of a media card with its aspect ratio locked. A
  * pointer drag, whose two axes both count along the card's aspect ratio, or the arrow keys change
  * the width within the card's limits, reporting each width as a preview; releasing the pointer,
  * Enter or leaving the handle reports the final width, and Escape drops the change. Home and End
- * jump to the limits. The slider's value and range are announced in whole px at all times.
+ * jump to the limits. The slider's value and range are announced in whole px at all times. When the
+ * limits leave a single width, the handle is inert, greyed and explains why on hover.
  */
 @Component({
     selector: 'crczp-media-resize-handle',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [MatIconModule],
-    templateUrl: './media-resize-handle.component.html',
+    template: '',
+    hostDirectives: [MatTooltip],
     styleUrl: './media-resize-handle.component.scss',
     host: {
         role: 'slider',
@@ -22,6 +26,8 @@ import { moveSessionTo, ResizeSession, startSession, widthAfterKey, widthAfterPo
         'aria-label': 'Resize',
         'aria-orientation': 'horizontal',
         '[class.resize-handle--active]': 'session() !== null',
+        '[class.resize-handle--fixed]': 'fixedSize()',
+        '[attr.aria-disabled]': 'fixedSize() || null',
         '[attr.aria-valuemin]': 'announcedMinimum()',
         '[attr.aria-valuemax]': 'announcedMaximum()',
         '[attr.aria-valuenow]': 'announcedWidth()',
@@ -55,6 +61,11 @@ export class MediaResizeHandleComponent {
     readonly resized = output<number>();
 
     protected readonly session = signal<ResizeSession | null>(null);
+    /** Whether the limits leave the card a single width. */
+    protected readonly fixedSize = computed(() => {
+        const limits = this.limits();
+        return !!limits && limits.minimum >= limits.maximum;
+    });
     protected readonly valueText = computed(() => {
         const session = this.session();
         return session ? `${session.current} px` : null;
@@ -71,8 +82,17 @@ export class MediaResizeHandleComponent {
     private pointerStartY = 0;
     private pointerId: number | null = null;
 
+    constructor() {
+        const tooltip = inject(MatTooltip);
+        effect(() => {
+            const fixed = this.fixedSize();
+            tooltip.message = fixed ? FIXED_SIZE_MESSAGE : '';
+            tooltip.disabled = !fixed;
+        });
+    }
+
     protected begin(): void {
-        if (this.session()) {
+        if (this.session() || this.fixedSize()) {
             return;
         }
         const limits = this.limits();

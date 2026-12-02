@@ -6,16 +6,13 @@ $rail-width: var(--space-4xs);
 $tint-reach: var(--space-2xs);
 $active-tint: color-mix(in srgb, var(--mat-sys-primary) 6%, transparent);
 $drop-cap-size: var(--space-xs);
-$surround: color-mix(
-    in srgb,
-    var(--mat-sys-on-surface) 3%,
-    var(--mat-sys-surface-container-lowest)
-);
+$surround: var(--mat-sys-surface);
 
 :host {
     display: block;
     box-sizing: border-box;
     block-size: 100%;
+    padding-block: var(--space-md);
     background: $surround;
 }
 
@@ -25,7 +22,7 @@ $surround: color-mix(
     block-size: 100%;
     max-inline-size: 45rem;
     margin-inline: auto;
-    border-inline: 1px solid
+    border: 1px solid
         color-mix(in srgb, var(--mat-sys-outline-variant) 60%, transparent);
     background: var(--mat-sys-surface-container-lowest);
 }

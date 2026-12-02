@@ -28,4 +28,6 @@
     // Fills menu, autocomplete, select and timepicker panels. Material's neutral
     // default reads as grey beside this theme's tinted surfaces.
     --mat-sys-surface-container: var(--primary-98);
+    // Fills code blocks, chips and placeholders, tinted at the lightness of Material's neutral default.
+    --mat-sys-surface-container-low: color-mix(in srgb, var(--primary-95) 50%, var(--primary-98));
 }

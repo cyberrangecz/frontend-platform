@@ -2,6 +2,15 @@
     display: block;
 }
 
+:host(.markdown-editor--viewport-sized) {
+    --markdown-editor-block-size: 60dvh;
+    --markdown-editor-min-block-size: 360px;
+
+    @media (max-height: 1080px) {
+        --markdown-editor-block-size: 90dvh;
+    }
+}
+
 .editor-header {
     display: flex;
     align-items: center;

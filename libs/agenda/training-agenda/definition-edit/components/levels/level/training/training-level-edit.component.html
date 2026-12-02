@@ -136,7 +136,7 @@
     <div class="level-texts">
       <!--CONTENT field -->
       <h3>Content</h3>
-      <crczp-markdown-editor formControlName="content" />
+      <crczp-markdown-editor formControlName="content" viewportSized />
       @if (content.hasError('whitespace')) {
         <mat-error>Content cannot be empty</mat-error>
       }
@@ -155,7 +155,7 @@
           </p>
         </div>
       </div>
-      <crczp-markdown-editor label="Solution" formControlName="solution" />
+      <crczp-markdown-editor label="Solution" formControlName="solution" viewportSized />
       @if (solution.hasError('whitespace')) {
         <mat-error>Solution cannot be empty</mat-error>
       }
