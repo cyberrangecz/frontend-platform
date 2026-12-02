@@ -1,23 +1,27 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { OffsetPaginationEvent } from '@crczp/utils';
+import { ErrorHandlerService, OffsetPaginationEvent } from '@crczp/utils';
 import { GroupApi, RoleApi, RoleSort } from '@crczp/user-and-group-api';
 import { UserRole } from '@crczp/user-and-group-model';
 import { BehaviorSubject, forkJoin, Observable, of } from 'rxjs';
 import { catchError, switchMap, tap } from 'rxjs/operators';
 import { RoleFilter } from '@crczp/user-and-group-agenda/internal';
-import { ErrorHandlerService } from '@crczp/utils';
 import {
     createInfinitePaginatedResource,
     createInfinitePaginationEvent,
     OffsetPaginatedResource,
-    QueryParam
+    QueryParam,
+    withErrorTitle,
+    withoutErrorDialog,
 } from '@crczp/api-common';
 
 /**
  * Stands in for the response of a role request that failed, so one failure neither cancels the rest
  * of the batch nor collapses its result.
  */
-const FAILED_REQUEST = Symbol('failed role request');
+class FailedRequest {
+    constructor(readonly error: unknown) {}
+}
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -93,12 +97,7 @@ export class RoleAssignService {
                 createInfinitePaginationEvent('roleType'),
                 filter,
             )
-            .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(err, 'Fetching roles'),
-                }),
-            );
+            .pipe(withErrorTitle('Fetching roles'));
     }
 
     /**
@@ -121,16 +120,13 @@ export class RoleAssignService {
         this.hasErrorSubject$.next(false);
         this.isLoadingAssignedSubject$.next(true);
         return this.api.getRolesOfGroup(resourceId, pagination, filter).pipe(
+            withErrorTitle('Fetching roles of group-overview'),
             tap({
                 next: (roles) => {
                     this.assignedRolesSubject$.next(roles);
                     this.isLoadingAssignedSubject$.next(false);
                 },
-                error: (err) => {
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Fetching roles of group-overview',
-                    );
+                error: () => {
                     this.isLoadingAssignedSubject$.next(false);
                     this.hasErrorSubject$.next(true);
                 },
@@ -191,30 +187,40 @@ export class RoleAssignService {
     }
 
     /**
-     * Issues every role request, reports whether any of them failed, and reloads the assigned roles.
+     * Issues every role request, reports the batch with one error dialog when any request failed,
+     * and reloads the assigned roles.
      * Each request absorbs its own failure, so no request is cancelled by a sibling and a partially
-     * applied batch is still reported and reflected in the reloaded table.
+     * applied batch is still reflected in the reloaded table.
      *
      * @param resourceId Resource whose assigned roles are reloaded once the batch settles.
      * @param requests One request per role.
-     * @param failureMessage Title of the notification raised when at least one request fails.
+     * @param failureTitle Title of the one error dialog raised when at least one request fails.
      * @param clearSelection Empties the selection the batch was built from, invoked only when every
      * request succeeded.
      */
     private runRoleRequests(
         resourceId: number,
         requests: Observable<unknown>[],
-        failureMessage: string,
+        failureTitle: string,
         clearSelection: () => void,
     ): Observable<OffsetPaginatedResource<UserRole>> {
         return forkJoin(
             requests.map((request) =>
-                request.pipe(catchError(() => of(FAILED_REQUEST))),
+                request.pipe(
+                    withoutErrorDialog(),
+                    catchError((error) => of(new FailedRequest(error))),
+                ),
             ),
         ).pipe(
             tap((results) => {
-                if (results.includes(FAILED_REQUEST)) {
-                    this.errorHandler.emitAPIError(undefined, failureMessage);
+                const failure = results.find(
+                    (result) => result instanceof FailedRequest,
+                );
+                if (failure) {
+                    this.errorHandler.emitAPIError(
+                        failure.error as HttpErrorResponse,
+                        failureTitle,
+                    );
                 } else {
                     clearSelection();
                 }

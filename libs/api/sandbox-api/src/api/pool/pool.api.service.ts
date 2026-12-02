@@ -1,4 +1,4 @@
-import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { ResponseHeaderContentDispositionReader } from '@sentinel/common';
 import { saveAs } from 'file-saver';
@@ -42,6 +42,7 @@ import {
     PaginationMapper,
     ParamsBuilder,
     SKIPPED_ERROR_CODES,
+    backgroundRequestContext,
 } from '@crczp/api-common';
 import { PortalConfig } from '@crczp/utils';
 import {
@@ -71,13 +72,16 @@ export class PoolApi {
     /**
      * Sends http request to retrieve all pools on specified page of a pagination
      * @param pagination requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     getPools(
         pagination: OffsetPaginationEvent<PoolSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<Pool>> {
         return this.http
             .get<DjangoResourceDTO<PoolDTO>>(this.apiUrl, {
                 params: ParamsBuilder.djangoPaginationParams(pagination),
+                context: backgroundRequestContext(background),
             })
             .pipe(
                 map(
@@ -165,16 +169,19 @@ export class PoolApi {
      * Sends http request to retrieve all allocation requests associated with a pool
      * @param poolId id of the allocation unit
      * @param pagination requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     getAllocationRequests(
         poolId: number,
         pagination: OffsetPaginationEvent<AllocationRequestSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<AllocationRequest>> {
         return this.http
             .get<DjangoResourceDTO<RequestDTO>>(
                 `${this.apiUrl}/${poolId}/${this.allocationRequestUriExtension}`,
                 {
                     params: ParamsBuilder.djangoPaginationParams(pagination),
+                    context: backgroundRequestContext(background),
                 },
             )
             .pipe(
@@ -192,16 +199,19 @@ export class PoolApi {
      * Sends http request to retrieve all cleanup requests associated with a pool
      * @param poolId id of the associated pool
      * @param pagination requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     getCleanupRequests(
         poolId: number,
         pagination: OffsetPaginationEvent<AllocationRequestSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<CleanupRequest>> {
         return this.http
             .get<DjangoResourceDTO<RequestDTO>>(
                 `${this.apiUrl}/${poolId}/${this.cleanupRequestUriExtension}`,
                 {
                     params: ParamsBuilder.djangoPaginationParams(pagination),
+                    context: backgroundRequestContext(background),
                 },
             )
             .pipe(
@@ -320,16 +330,19 @@ export class PoolApi {
      * Sends http request to get sandbox allocation units for pool
      * @param poolId id of a pool
      * @param pagination a requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     getPoolsSandboxAllocationUnits(
         poolId: number,
         pagination?: OffsetPaginationEvent<SandboxAllocationUnitSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<SandboxAllocationUnit>> {
         return this.http
             .get<DjangoResourceDTO<SandboxAllocationUnitDTO>>(
                 `${this.apiUrl}/${poolId}/${this.sandboxAllocationUnitsUriExtension}`,
                 {
                     params: ParamsBuilder.djangoPaginationParams(pagination),
+                    context: backgroundRequestContext(background),
                 },
             )
             .pipe(
@@ -391,18 +404,20 @@ export class PoolApi {
      * @param poolId id of a pool
      * @param pagination a requested pagination
      * @param ignoredErrors list of error codes handled by the caller
+     * @param background true when a repeating background poll issues the request
      */
     getPoolsSandboxes(
         poolId: number,
         pagination?: OffsetPaginationEvent<SandboxInstanceSort>,
         ignoredErrors?: number[],
+        background = false,
     ): Observable<OffsetPaginatedResource<SandboxInstance>> {
         return this.http
             .get<DjangoResourceDTO<SandboxInstanceDTO>>(
                 `${this.apiUrl}/${poolId}/sandboxes`,
                 {
                     params: ParamsBuilder.djangoPaginationParams(pagination),
-                    context: new HttpContext().set(
+                    context: backgroundRequestContext(background).set(
                         SKIPPED_ERROR_CODES,
                         ignoredErrors || [],
                     ),

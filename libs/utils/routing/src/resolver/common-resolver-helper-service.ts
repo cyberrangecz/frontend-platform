@@ -9,15 +9,8 @@ export class CommonResolverHelperService {
     ) {}
 
     /**
-     * Reports a failed resolver request, naming the operation that failed.
-     */
-    protected emitApiError(error: HttpErrorResponse, operation: string): void {
-        this.errorHandler.emitAPIError(error, operation);
-    }
-
-    /**
      * Reports a resolver failure that did not originate from an HTTP response; an HTTP failure is
-     * left to the API error path.
+     * reported by the error interceptor.
      */
     protected emitFrontendError(error: any): void {
         if (error instanceof HttpErrorResponse) {

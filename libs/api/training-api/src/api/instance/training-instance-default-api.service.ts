@@ -9,7 +9,8 @@ import {
     OffsetPaginatedResource,
     PaginationMapper,
     ParamsBuilder,
-    QueryParam
+    QueryParam,
+    backgroundRequestContext
 } from '@crczp/api-common';
 import { OffsetPaginationEvent } from '@crczp/utils';
 import {
@@ -122,17 +123,18 @@ export class TrainingInstanceDefaultApi extends LinearTrainingInstanceApi {
      * Sends http request to retrieve all training runs associated with training instance
      * @param trainingInstanceId id of a training instance associated with training runs
      * @param pagination requested pagination
-     * @param isActive true if active training runs should be retrieved, false if archived training runs should be retrieved
+     * @param background true when a repeating background poll issues the request
      */
     getAssociatedTrainingRuns(
         trainingInstanceId: number,
         pagination: OffsetPaginationEvent<TrainingRunSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<TrainingRun>> {
         const params = ParamsBuilder.javaPaginationParams(pagination);
         return this.http
             .get<
                 JavaPaginatedResource<TrainingRunDTO>
-            >(`${this.trainingInstancesEndpointUri}/${trainingInstanceId}/${this.trainingRunsUriExtension}`, { params })
+            >(`${this.trainingInstancesEndpointUri}/${trainingInstanceId}/${this.trainingRunsUriExtension}`, { params, context: backgroundRequestContext(background) })
             .pipe(
                 map(
                     (response) =>

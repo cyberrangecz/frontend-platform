@@ -5,8 +5,7 @@ import { Group, User } from '@crczp/user-and-group-model';
 import { BehaviorSubject, Observable, of, Subject } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
 import { GroupFilter, UserFilter } from '@crczp/user-and-group-agenda/internal';
-import { ErrorHandlerService } from '@crczp/utils';
-import { createInfinitePaginationEvent, OffsetPaginatedResource } from '@crczp/api-common';
+import { createInfinitePaginationEvent, OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -41,7 +40,6 @@ export class UserAssignService {
         this.selectedGroupsToImportSubject$.asObservable();
     private api = inject(GroupApi);
     private userApi = inject(UserApi);
-    private errorHandler = inject(ErrorHandlerService);
     private assignedUsersSubject$: Subject<OffsetPaginatedResource<User>> =
         new Subject();
     assignedUsers$: Observable<OffsetPaginatedResource<User>> =
@@ -89,12 +87,7 @@ export class UserAssignService {
                 createInfinitePaginationEvent<UserSort>('fullName'),
                 [new UserFilter(filterValue)],
             )
-            .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(err, 'Fetching users'),
-                }),
-            );
+            .pipe(withErrorTitle('Fetching users'));
     }
 
     /**
@@ -108,12 +101,7 @@ export class UserAssignService {
             .getAll(createInfinitePaginationEvent('name'), [
                 new GroupFilter(filterValue),
             ])
-            .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(err, 'Fetching groups'),
-                }),
-            );
+            .pipe(withErrorTitle('Fetching groups'));
     }
 
     /**
@@ -136,13 +124,13 @@ export class UserAssignService {
         return this.userApi
             .getUsersInGroups([resourceId], pagination, filter)
             .pipe(
+                withErrorTitle('Fetching users'),
                 tap(
                     (paginatedUsers) => {
                         this.assignedUsersSubject$.next(paginatedUsers);
                         this.isLoadingAssignedSubject$.next(false);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(err, 'Fetching users');
+                    () => {
                         this.isLoadingAssignedSubject$.next(false);
                         this.hasErrorSubject$.next(true);
                     },
@@ -203,12 +191,12 @@ export class UserAssignService {
         groupIds: number[],
     ) {
         return this.api.addUsersToGroup(resourceId, userIds, groupIds).pipe(
+            withErrorTitle('Adding users'),
             tap(
                 () => {
                     this.clearSelectedUsersToAssign();
                     this.clearSelectedGroupsToImport();
                 },
-                (err) => this.errorHandler.emitAPIError(err, 'Adding users'),
             ),
             switchMap(() =>
                 this.getAssigned(
@@ -222,9 +210,9 @@ export class UserAssignService {
 
     private callApiToUnassign(resourceId: number, userIds: number[]) {
         return this.api.removeUsersFromGroup(resourceId, userIds).pipe(
+            withErrorTitle('Removing users'),
             tap(
                 () => this.clearSelectedAssignedUsers(),
-                (err) => this.errorHandler.emitAPIError(err, 'Removing users'),
             ),
             switchMap(() =>
                 this.getAssigned(

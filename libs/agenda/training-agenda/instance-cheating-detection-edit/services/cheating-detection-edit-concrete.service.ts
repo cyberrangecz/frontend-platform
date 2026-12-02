@@ -6,15 +6,15 @@ import { CheatingDetection } from '@crczp/training-model';
 import { BehaviorSubject, defer, finalize, Observable } from 'rxjs';
 import { map, switchMap, tap } from 'rxjs/operators';
 import { CheatingDetectionEditService } from './cheating-detection-edit.service';
-import { ErrorHandlerService, NotificationService } from '@crczp/utils';
+import { NotificationService } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
+import { withErrorTitle } from '@crczp/api-common';
 
 @Injectable()
 export class CheatingDetectionEditConcreteService extends CheatingDetectionEditService {
     private router = inject(Router);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private api = inject(CheatingDetectionApi);
 
     private requestsCountSubject$ = new BehaviorSubject<number>(0);
@@ -35,16 +35,12 @@ export class CheatingDetectionEditConcreteService extends CheatingDetectionEditS
         return defer(() => {
             this.requestsCountSubject$.next(this.requestsCountSubject$.value + 1);
             return this.api.createAndExecute(cheatingDetection).pipe(
+                withErrorTitle('Creating and Executing Cheating Detection'),
                 tap(
                     () =>
                         this.notificationService.emit(
                             'success',
                             'Cheating Detection started executing'
-                        ),
-                    (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Creating and Executing Cheating Detection'
                         )
                 ),
                 switchMap(() =>

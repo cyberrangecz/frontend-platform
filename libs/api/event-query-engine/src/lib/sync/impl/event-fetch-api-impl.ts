@@ -38,6 +38,7 @@ export class EventFetchApiImpl extends EventFetchApi {
             )
             .withParams({ eventType: toWireEventType(eventType), sinceTimestamp })
             .withMapper((dtos) => mapToRawEventRows(dtos, eventType, instanceId))
+            .asBackground()
             .execute();
     }
 }

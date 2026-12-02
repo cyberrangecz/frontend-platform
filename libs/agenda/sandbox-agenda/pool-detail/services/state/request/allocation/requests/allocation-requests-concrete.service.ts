@@ -12,8 +12,8 @@ import { Request } from '@crczp/sandbox-model';
 import { EMPTY, Observable } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
 import { AllocationRequestsService } from './allocation-requests.service';
-import { ErrorHandlerService, NotificationService, PortalConfig } from '@crczp/utils';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { NotificationService, PortalConfig } from '@crczp/utils';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 import { summarizeRequestCancellation } from '../../../../../model/allocation-cancellation';
 
 /**
@@ -27,7 +27,6 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
     private sauApi = inject(SandboxAllocationUnitsApi);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPoolId: number;
 
@@ -47,10 +46,11 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
     ): Observable<OffsetPaginatedResource<Request>> {
         this.onManualResourceRefresh(pagination, poolId);
         return this.poolApi.getAllocationRequests(poolId, pagination).pipe(
+            withErrorTitle('Fetching allocation requests'),
             tap(
                 (paginatedRequests) =>
                     this.resourceSubject$.next(paginatedRequests),
-                (err) => this.onGetAllError(err),
+                () => this.onGetAllError(),
             ),
         );
     }
@@ -107,8 +107,9 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
     protected refreshResource(): Observable<OffsetPaginatedResource<Request>> {
         this.hasErrorSubject$.next(false);
         return this.poolApi
-            .getAllocationRequests(this.lastPoolId, this.lastPagination)
-            .pipe(tap({ error: (err) => this.onGetAllError(err) }));
+            .getAllocationRequests(this.lastPoolId, this.lastPagination, true)
+            .pipe(
+                withErrorTitle('Fetching allocation requests'),tap({ error: () => this.onGetAllError() }));
     }
 
     private displayConfirmationDialog(
@@ -135,16 +136,12 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
 
     private callApiToDelete(request: Request): Observable<any> {
         return this.sauApi.createCleanupRequest(request.allocationUnitId).pipe(
+            withErrorTitle('Creating cleanup request'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Created cleanup request`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Creating cleanup request',
                     ),
             ),
             switchMap(() =>
@@ -159,6 +156,7 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
 
     private callApiToCancel(request: Request): Observable<any> {
         return this.allocationRequestsApi.cancel(request.id).pipe(
+            withErrorTitle(`Cancelling allocation request ${request.id}`),
             tap({
                 next: ({ stopPending }) => {
                     const summary = summarizeRequestCancellation(
@@ -168,11 +166,6 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
                     );
                     this.notificationService.emit(summary.type, summary.title);
                 },
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Cancelling allocation request ' + request.id,
-                    ),
             }),
             switchMap(() =>
                 this.getAll(
@@ -184,8 +177,7 @@ export class AllocationRequestsConcreteService extends AllocationRequestsService
         );
     }
 
-    private onGetAllError(err: HttpErrorResponse) {
-        this.errorHandler.emitAPIError(err, 'Fetching allocation requests');
+    private onGetAllError() {
         this.hasErrorSubject$.next(true);
     }
 }

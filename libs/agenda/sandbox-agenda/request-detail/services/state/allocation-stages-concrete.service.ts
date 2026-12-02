@@ -7,7 +7,7 @@ import { AllocationRequestsApi } from '@crczp/sandbox-api';
 import { map } from 'rxjs/operators';
 import { StageAdapterMapper } from '../../model/adapters/stage-adapter-mapper';
 import { StageAdapter } from '../../model/adapters/stage-adapter';
-import { ErrorHandlerService, PortalConfig } from '@crczp/utils';
+import { PortalConfig } from '@crczp/utils';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -16,7 +16,6 @@ import { ErrorHandlerService, PortalConfig } from '@crczp/utils';
 @Injectable()
 export class AllocationStagesConcreteService extends RequestStagesService {
     private api = inject(AllocationRequestsApi);
-    private errorHandler = inject(ErrorHandlerService);
 
     constructor() {
         const settings = inject(PortalConfig);
@@ -24,11 +23,14 @@ export class AllocationStagesConcreteService extends RequestStagesService {
         super(settings.polling.pollingPeriodShortMs * 3);
     }
 
-    protected callApiToGetStages(request: Request): Observable<StageAdapter[]> {
+    protected callApiToGetStages(
+        request: Request,
+        background = false,
+    ): Observable<StageAdapter[]> {
         return zip(
-            this.api.getTerraformStage(request.id),
-            this.api.getNetworkingAnsibleStage(request.id),
-            this.api.getUserAnsibleStage(request.id),
+            this.api.getTerraformStage(request.id, background),
+            this.api.getNetworkingAnsibleStage(request.id, background),
+            this.api.getUserAnsibleStage(request.id, background),
         ).pipe(
             map((stages) =>
                 stages.map((stage) => StageAdapterMapper.fromStage(stage)),
@@ -36,8 +38,7 @@ export class AllocationStagesConcreteService extends RequestStagesService {
         );
     }
 
-    protected onGetAllError(err: HttpErrorResponse): void {
-        this.errorHandler.emitAPIError(err, 'Fetching stages');
+    protected onGetAllError(): void {
         this.hasErrorSubject$.next(true);
     }
 }

@@ -7,7 +7,6 @@ import { BehaviorSubject, Observable } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
 import { UserNameFilters } from '@crczp/training-agenda/internal';
 import {
-    ErrorHandlerService,
     NotificationService,
     PortalConfig,
 } from '@crczp/utils';
@@ -16,7 +15,8 @@ import {
     createPaginatedResource,
     createPaginationEvent,
     OffsetPaginatedResource,
-    PaginationMapper
+    PaginationMapper,
+    withErrorTitle,
 } from '@crczp/api-common';
 
 /**
@@ -26,7 +26,6 @@ import {
 @Injectable()
 export class AuthorsAssignService extends SentinelUserAssignService {
     private userApi = inject(UserApi);
-    private errorHandler = inject(ErrorHandlerService);
     private notificationService = inject(NotificationService);
     private settings = inject(PortalConfig);
 
@@ -109,13 +108,13 @@ export class AuthorsAssignService extends SentinelUserAssignService {
                 UserNameFilters.create(filter),
             )
             .pipe(
+                withErrorTitle('Fetching authors'),
                 tap(
                     (paginatedUsers) => {
                         this.assignedUsersSubject.next(paginatedUsers);
                         this.isLoadingAssignedSubject.next(false);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(err, 'Fetching authors');
+                    () => {
                         this.isLoadingAssignedSubject.next(false);
                         this.hasErrorSubject$.next(true);
                     },
@@ -143,15 +142,7 @@ export class AuthorsAssignService extends SentinelUserAssignService {
                 ),
                 UserNameFilters.create(filter),
             )
-            .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching designers',
-                        ),
-                }),
-            );
+            .pipe(withErrorTitle('Fetching designers'));
     }
 
     /**
@@ -173,10 +164,7 @@ export class AuthorsAssignService extends SentinelUserAssignService {
                 removals.map((user) => user.id),
             )
             .pipe(
-                tap({
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(err, 'Updating authors'),
-                }),
+                withErrorTitle('Updating authors'),
                 switchMap(() =>
                     this.getAssigned(
                         resourceId,
@@ -192,9 +180,9 @@ export class AuthorsAssignService extends SentinelUserAssignService {
         userIds: number[],
     ): Observable<any> {
         return this.userApi.updateAuthors(resourceId, userIds, []).pipe(
+            withErrorTitle('Adding authors'),
             tap(
                 () => this.clearSelectedUsersToAssign(),
-                (err) => this.errorHandler.emitAPIError(err, 'Adding authors'),
             ),
             switchMap(() =>
                 this.getAssigned(
@@ -208,13 +196,9 @@ export class AuthorsAssignService extends SentinelUserAssignService {
 
     private callApiToUnassign(resourceId: number, usersIds: number[]) {
         return this.userApi.updateAuthors(resourceId, [],  usersIds).pipe(
+            withErrorTitle('Deleting authors from training definition'),
             tap(
                 () => this.clearSelectedAssignedUsers(),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting authors from training definition',
-                    ),
             ),
             switchMap(() =>
                 this.getAssigned(

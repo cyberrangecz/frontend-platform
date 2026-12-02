@@ -3,6 +3,7 @@ import { BehaviorSubject, merge, Observable, Subject, timer } from 'rxjs';
 import { retryWhen, shareReplay, switchMap, takeWhile, tap } from 'rxjs/operators';
 import { HttpErrorResponse } from '@angular/common/http';
 import { StageAdapter } from '../../model/adapters/stage-adapter';
+import { withErrorTitle } from '@crczp/api-common';
 
 /**
  * A layer between a component and an API service. Implement a concrete service by extending this class.
@@ -63,6 +64,7 @@ export abstract class RequestStagesService {
     getAll(request: Request): Observable<StageAdapter[]> {
         this.onManualResourceRefresh(request);
         return this.callApiToGetStages(request).pipe(
+            withErrorTitle('Fetching stages'),
             tap(
                 (stages) => {
                     this.isLoadingSubject$.next(false);
@@ -85,7 +87,8 @@ export abstract class RequestStagesService {
 
     protected refreshStages(): Observable<StageAdapter[]> {
         this.hasErrorSubject$.next(false);
-        return this.callApiToGetStages(this.lastRequest).pipe(
+        return this.callApiToGetStages(this.lastRequest, true).pipe(
+            withErrorTitle('Fetching stages'),
             tap(
                 (stages) => {
                     this.isLoadingSubject$.next(false);
@@ -125,6 +128,7 @@ export abstract class RequestStagesService {
 
     protected abstract callApiToGetStages(
         request: Request,
+        background?: boolean,
     ): Observable<StageAdapter[]>;
 
     protected abstract onGetAllError(err: HttpErrorResponse): void;

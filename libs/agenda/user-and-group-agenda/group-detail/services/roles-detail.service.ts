@@ -4,8 +4,7 @@ import { UserRole } from '@crczp/user-and-group-model';
 import { OffsetPaginationEvent } from '@crczp/utils';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { tap } from 'rxjs/operators';
-import { ErrorHandlerService } from '@crczp/utils';
-import { OffsetPaginatedResource, QueryParam } from '@crczp/api-common';
+import { OffsetPaginatedResource, QueryParam, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -27,7 +26,6 @@ export class RolesDetailService {
     isLoadingAssigned$: Observable<boolean> =
         this.isLoadingAssignedSubject$.asObservable();
     private api = inject(GroupApi);
-    private errorHandler = inject(ErrorHandlerService);
     private assignedRolesSubject$: Subject<OffsetPaginatedResource<UserRole>> =
         new Subject();
     /**
@@ -53,16 +51,13 @@ export class RolesDetailService {
         this.hasErrorSubject$.next(false);
         this.isLoadingAssignedSubject$.next(true);
         return this.api.getRolesOfGroup(resourceId, pagination, filter).pipe(
+            withErrorTitle('Fetching roles of group-overview'),
             tap(
                 (roles) => {
                     this.assignedRolesSubject$.next(roles);
                     this.isLoadingAssignedSubject$.next(false);
                 },
-                (err) => {
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Fetching roles of group-overview',
-                    );
+                () => {
                     this.isLoadingAssignedSubject$.next(false);
                     this.hasErrorSubject$.next(true);
                 },

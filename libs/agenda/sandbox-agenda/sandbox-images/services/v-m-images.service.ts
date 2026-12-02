@@ -4,17 +4,17 @@ import { Observable } from 'rxjs';
 import { inject, Injectable } from '@angular/core';
 import { VirtualImage } from '@crczp/sandbox-model';
 import { OffsetPaginationEvent } from '@crczp/utils';
-import { ErrorHandlerService, LoadingTracker, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, PortalConfig } from '@crczp/utils';
 import {
     CrczpOffsetElementsPaginatedService,
     OffsetPaginatedResource,
     QueryParam,
+    withErrorTitle,
 } from '@crczp/api-common';
 
 @Injectable()
 export class VMImagesService extends CrczpOffsetElementsPaginatedService<VirtualImage> {
     private vmImagesApi = inject(VMImagesApi);
-    private errorHandler = inject(ErrorHandlerService);
     private readonly loadingTracker = new LoadingTracker();
 
     override isLoading$ = this.loadingTracker.isLoading$;
@@ -51,12 +51,12 @@ export class VMImagesService extends CrczpOffsetElementsPaginatedService<Virtual
                     filters,
                 )
                 .pipe(
+                    withErrorTitle('Fetching images'),
                     tap(
                         (resource) => {
                             this.resourceSubject$.next(resource);
                         },
-                        (err) => {
-                            this.errorHandler.emitAPIError(err, 'Fetching images');
+                        () => {
                             this.hasErrorSubject$.next(true);
                         },
                     ),
