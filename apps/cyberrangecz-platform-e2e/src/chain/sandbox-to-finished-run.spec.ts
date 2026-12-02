@@ -18,6 +18,7 @@ import {
     SHARED_TRAINING_LEVELS,
 } from '../support/scenario/shared-training-loader';
 import { awaitAnswerSlot } from '../support/scenario/answer-pacing';
+import { readSandboxAccess } from '../support/runtime-configuration';
 import { TRAINEE_PLAYS, WRONG_FLAG, WRONG_PASSKEY } from '../support/scenario/trainee-plays';
 import {
     clearChainFailure,
@@ -305,11 +306,15 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await run.topologyToggle.click();
             await expect(run.topologyToggle.locator('mat-icon')).toHaveText('chevron_right');
 
-            const sshConfigResponse = page.waitForResponse((response) =>
-                response.url().includes('/user-ssh-access'),
-            );
-            await run.sshConfigButton.click();
-            expect((await sshConfigResponse).status()).toBe(200);
+            if ((await readSandboxAccess(page)).sshConfig) {
+                const sshConfigResponse = page.waitForResponse((response) =>
+                    response.url().includes('/user-ssh-access'),
+                );
+                await run.sshConfigButton.click();
+                expect((await sshConfigResponse).status()).toBe(200);
+            } else {
+                await expect(run.sshConfigButton).toHaveCount(0);
+            }
 
             await run.submitAnswerWithEnter(WRONG_PASSKEY);
             await waitForNotification(page, 'Incorrect passkey');

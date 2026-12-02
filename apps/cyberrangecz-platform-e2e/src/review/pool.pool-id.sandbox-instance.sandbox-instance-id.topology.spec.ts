@@ -1,6 +1,7 @@
 import { expect, test } from '../support/fixtures';
 import { locateChainSandbox, type ChainSandbox } from '../support/pages/pool/review-sandbox';
 import { describeTopology, type TopologyPayload } from '../support/pages/sandbox-definition/topology-description';
+import { readSandboxAccess } from '../support/runtime-configuration';
 import { readChainRecord } from '../support/shared-fixture';
 import { breadcrumbLink, captureDownload, errorDialog, pageTitle, waitForPageReady } from '../support/ui';
 
@@ -48,15 +49,28 @@ test.describe('pool.pool-id.sandbox-instance.sandbox-instance-id.topology', () =
             await expect.soft(breadcrumbLink(page, 'Sandbox Topology'), 'topology breadcrumb').toBeVisible();
         });
 
-        await test.step('offers the SSH config and the VPN connection actions', async () => {
+        const { sshConfig, vpn } = await readSandboxAccess(page);
+
+        await test.step('offers the SSH config and the VPN connection actions the deployment enables', async () => {
             const actions = page.locator('crczp-sandbox-access-actions');
-            await expect.soft(actions.getByRole('button', { name: 'SSH Config' }), 'SSH Config').toBeEnabled();
-            await expect
-                .soft(actions.getByRole('button', { name: 'VPN connection' }), 'VPN connection')
-                .toBeEnabled();
+            const sshAction = actions.getByRole('button', { name: 'SSH Config' });
+            const vpnAction = actions.getByRole('button', { name: 'VPN connection' });
+            if (sshConfig) {
+                await expect.soft(sshAction, 'SSH Config').toBeEnabled();
+            } else {
+                await expect.soft(sshAction, 'SSH Config absent').toHaveCount(0);
+            }
+            if (vpn) {
+                await expect.soft(vpnAction, 'VPN connection').toBeEnabled();
+            } else {
+                await expect.soft(vpnAction, 'VPN connection absent').toHaveCount(0);
+            }
         });
 
         await test.step('downloads a non-empty SSH config', async () => {
+            if (!sshConfig) {
+                return;
+            }
             const download = await captureDownload(page, () =>
                 page.getByRole('button', { name: 'SSH Config' }).click(),
             );
@@ -65,6 +79,9 @@ test.describe('pool.pool-id.sandbox-instance.sandbox-instance-id.topology', () =
         });
 
         await test.step('opens the VPN panel in place of the SSH action and closes it again', async () => {
+            if (!vpn) {
+                return;
+            }
             await page.getByRole('button', { name: 'VPN connection' }).click();
             const panel = page.locator('crczp-vpn-guidance-panel');
             await expect.soft(panel, 'VPN panel open').toBeVisible();
@@ -72,10 +89,15 @@ test.describe('pool.pool-id.sandbox-instance.sandbox-instance-id.topology', () =
             await checkpoint(page, 'vpn panel open');
             await panel.getByRole('button', { name: 'Close' }).click();
             await expect.soft(panel, 'VPN panel closed').toHaveCount(0);
-            await expect.soft(page.getByRole('button', { name: 'SSH Config' }), 'SSH action back').toBeVisible();
+            if (sshConfig) {
+                await expect.soft(page.getByRole('button', { name: 'SSH Config' }), 'SSH action back').toBeVisible();
+            }
         });
 
         await test.step('closes the VPN panel when the page is clicked elsewhere', async () => {
+            if (!vpn) {
+                return;
+            }
             await page.getByRole('button', { name: 'VPN connection' }).click();
             const panel = page.locator('crczp-vpn-guidance-panel');
             await expect.soft(panel, 'VPN panel open').toBeVisible();
