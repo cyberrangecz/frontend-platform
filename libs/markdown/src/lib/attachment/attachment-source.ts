@@ -9,6 +9,8 @@ export interface AttachmentMetadata {
     readonly durationSeconds?: number;
     readonly width?: number;
     readonly height?: number;
+    /** Whether a poster is stored for the file; absent when that is not known. */
+    readonly hasPoster?: boolean;
 }
 
 /**

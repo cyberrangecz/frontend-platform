@@ -144,10 +144,6 @@ $collapse-duration: 1300ms;
     place-items: center;
     transform: translate(-50%, -50%);
 
-    :host(.video-media--failed) & {
-        display: none;
-    }
-
     :host(.video-media--forming) & {
         pointer-events: none;
         animation: video-action-departure $collapse-duration presentation.$ease-emphasized forwards;
@@ -193,6 +189,13 @@ $collapse-duration: 1300ms;
         outline: 2px solid var(--neutral-100);
         outline-offset: var(--space-4xs);
     }
+
+    :host(.video-media--failed) & {
+        --mat-icon-button-icon-color: var(--mat-sys-on-error);
+        --mat-icon-button-state-layer-color: var(--mat-sys-on-error);
+
+        background: var(--mat-sys-error);
+    }
 }
 
 .video-progress {
@@ -223,18 +226,12 @@ $collapse-duration: 1300ms;
     position: absolute;
     inset: 0;
     display: flex;
-    flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
-    gap: var(--space-md);
-    padding: var(--space-xl);
+    padding: var(--space-md);
     background: color-mix(in srgb, var(--neutral-0) 66%, transparent);
     color: var(--neutral-100);
     font-size: var(--font-size-md);
     text-align: center;
-
-    button {
-        --mat-button-outlined-label-text-color: var(--neutral-100);
-        --mat-button-outlined-outline-color: color-mix(in srgb, var(--neutral-100) 60%, transparent);
-    }
+    pointer-events: none;
 }

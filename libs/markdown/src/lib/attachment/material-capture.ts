@@ -56,7 +56,7 @@ export function captureMaterial(file: File): Observable<PendingMaterial> {
     return hashOf(file).pipe(
         switchMap((hash) =>
             factsOf(file, attachmentKindOf({ ...base, hash })).pipe(
-                map(({ poster, ...facts }) => ({ file, metadata: { ...base, hash, ...facts }, ...(poster && { poster }) })),
+                map(({ poster, ...facts }) => ({ file, metadata: { ...base, hash, ...facts, hasPoster: poster !== undefined }, ...(poster && { poster }) })),
             ),
         ),
     );

@@ -31,7 +31,12 @@ export class AttachmentFacts {
         stream: ({ params }) => this.source.metadata(params.hash),
     });
 
-    readonly metadata = computed(() => (this.resource.hasValue() ? this.resource.value() : undefined));
+    /** The stored facts, completed with whether a poster is stored when the training materials know it. */
+    readonly metadata = computed(() => {
+        const facts = this.resource.hasValue() ? this.resource.value() : undefined;
+        const hasPoster = this.materials?.materials().find((material) => material.hash === this.currentHash())?.hasPoster;
+        return facts && facts.hasPoster === undefined && hasPoster !== undefined ? { ...facts, hasPoster } : facts;
+    });
     readonly loading = this.resource.isLoading;
     readonly failure = computed<AttachmentFailure | undefined>(() => {
         const error: unknown = this.resource.error();

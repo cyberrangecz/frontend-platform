@@ -1,7 +1,8 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition } from '@angular/cdk/overlay';
 import { DOCUMENT, NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, input, untracked, viewChild } from '@angular/core';
+import { AttachmentDownloadQueue } from '../attachment/attachment-download-queue';
 import { AttachmentFacts } from '../attachment/attachment-facts';
 import { attachmentKindOf } from '../attachment/attachment-kind';
 import { AttachmentSource } from '../attachment/attachment-source';
@@ -59,6 +60,9 @@ const PICKER_POSITIONS: ConnectedPosition[] = [
  * card sits in, beside a size readout that turns into a field for typing a width, which only the
  * card's own limits bound; a card keeps its minimum width in a narrower column and scrolls
  * sideways within it, the host carrying a class while it does.
+ *
+ * While the metadata loads, the card holds its place in the download queue, so no card below it
+ * downloads before its file size is known.
  */
 @Component({
     selector: 'crczp-attachment-media',
@@ -93,6 +97,7 @@ const PICKER_POSITIONS: ConnectedPosition[] = [
 })
 export class AttachmentMediaComponent {
     private readonly source = inject(AttachmentSource);
+    private readonly queue = inject(AttachmentDownloadQueue);
     private readonly cards = inject(ATTACHMENT_CARDS);
     private readonly cardSlot = inject(SIZABLE_CARD_SLOT);
     private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -146,6 +151,14 @@ export class AttachmentMediaComponent {
     });
     protected readonly name = computed(() => this.reference().label || this.found()?.fileName || 'Unnamed file');
     protected readonly pickerSession = new ReferencePickerSession({ reference: this.reference, picker: this.picker });
+
+    constructor() {
+        inject(DestroyRef).onDestroy(() => this.queue.release(this.host));
+        effect(() => {
+            const loading = this.facts.loading();
+            untracked(() => (loading ? this.queue.reserve(this.host) : this.queue.release(this.host)));
+        });
+    }
 
     protected retryFacts(): void {
         this.facts.retry();
