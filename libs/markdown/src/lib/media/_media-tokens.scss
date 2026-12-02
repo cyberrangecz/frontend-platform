@@ -41,8 +41,13 @@ $resize-handle-size: var(--space-md);
 $resize-handle-stroke: 3px;
 /// Space between a card's corner and the resize bracket wrapping it.
 $resize-handle-offset: 1px;
+/// Space the resize bracket overhangs a card's bottom and right edges; a media card reserves it below itself.
+$resize-handle-overhang: calc(#{$resize-handle-offset} + #{$resize-handle-stroke});
 /// Space between a small card's bottom edge and the resize handle hanging below it.
 $resize-handle-gap: var(--space-3xs);
+/// Space between the bottom of a media block, its resize handle included, and the centre line of the
+/// insert slot shown below it; twice the handle gap leaves the slot's end circle clear of the handle.
+$insert-slot-clearance: calc(2 * #{$resize-handle-gap});
 
 /// Space between a card's edge and the toolbar or the resize handle inset into it.
 $inset-edge: var(--space-xs);

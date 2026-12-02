@@ -16,14 +16,11 @@
     position: relative;
     width: fit-content;
     max-width: 100%;
+    margin-bottom: tokens.$resize-handle-overhang;
     border-radius: presentation.$card-radius;
 
     &--wide {
         width: auto;
-    }
-
-    &--resizable:not(.attachment-frame--inset) {
-        margin-bottom: calc(#{tokens.$resize-handle-offset} + #{tokens.$resize-handle-stroke});
     }
 
     &--resizable:not(.attachment-frame--inset)::after {
@@ -31,7 +28,7 @@
         position: absolute;
         inset-inline: 0;
         top: 100%;
-        height: calc(#{tokens.$resize-handle-offset} + #{tokens.$resize-handle-stroke});
+        height: tokens.$resize-handle-overhang;
     }
 
     :host(:focus-visible) & {
@@ -72,8 +69,8 @@
 .attachment-resize {
     position: absolute;
     z-index: 1;
-    right: calc(-1 * (#{tokens.$resize-handle-offset} + #{tokens.$resize-handle-stroke}));
-    bottom: calc(-1 * (#{tokens.$resize-handle-offset} + #{tokens.$resize-handle-stroke}));
+    right: calc(-1 * #{tokens.$resize-handle-overhang});
+    bottom: calc(-1 * #{tokens.$resize-handle-overhang});
 }
 
 /// The toolbar in view while the pointer is over the card, while keyboard focus is on or within

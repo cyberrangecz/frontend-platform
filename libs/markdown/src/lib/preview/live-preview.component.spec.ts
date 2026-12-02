@@ -41,6 +41,7 @@ const METADATA: AttachmentMetadata = {
     height: 50,
 };
 const MEDIA_BLOCK_BOTTOM = 100;
+const SLOT_CLEARANCE = 8;
 
 @Component({ selector: 'crczp-stub-card', template: '' })
 class StubCardComponent {
@@ -125,6 +126,59 @@ describe('LivePreviewComponent insert slot', () => {
         hoverAtBlockBottom(block);
 
         expect(host.querySelector('.preview-drop-line--insert')).toBeNull();
+    });
+
+    describe('line below a media block', () => {
+        function measure(element: Element, offsetTop: number, offsetHeight: number): void {
+            Object.defineProperty(element, 'offsetTop', { value: offsetTop });
+            Object.defineProperty(element, 'offsetHeight', { value: offsetHeight });
+        }
+
+        function slotTop(): string | undefined {
+            return (host.querySelector('.preview-drop-line--insert') as HTMLElement | null)?.style.top;
+        }
+
+        beforeEach(() => {
+            measure(host.querySelector('.preview-slot-probe') as Element, 0, SLOT_CLEARANCE);
+            measure(host.querySelector('.preview-block--media') as Element, 0, MEDIA_BLOCK_BOTTOM);
+        });
+
+        it('keeps the slot clearance under the block bottom', () => {
+            hoverAtBlockBottom(host.querySelector('.preview-block--media') as HTMLElement);
+
+            expect(slotTop()).toBe(`${MEDIA_BLOCK_BOTTOM + SLOT_CLEARANCE}px`);
+        });
+
+        it('reaches the slot from its line and not from beyond its reach', () => {
+            const block = host.querySelector('.preview-block--media') as HTMLElement;
+            const hoverAt = (clientY: number): void => {
+                block.dispatchEvent(new MouseEvent('mousemove', { clientY, buttons: 0, bubbles: true }));
+                fixture.detectChanges();
+            };
+
+            hoverAt(MEDIA_BLOCK_BOTTOM + SLOT_CLEARANCE + 12);
+            expect(slotTop()).toBeDefined();
+
+            hoverAt(MEDIA_BLOCK_BOTTOM + SLOT_CLEARANCE + 13);
+            expect(slotTop()).toBeUndefined();
+        });
+
+        it('stops at the middle of the gap when the next block is closer than the clearance', () => {
+            const nextGap = 10;
+            fixture.componentRef.setInput('markdown', `${referenceMarkdownOf(METADATA)}\n\n${referenceMarkdownOf(METADATA)}`);
+            fixture.detectChanges();
+            const [first, second] = Array.from(host.querySelectorAll('.preview-block--media'));
+            measure(first, 0, MEDIA_BLOCK_BOTTOM);
+            measure(second, MEDIA_BLOCK_BOTTOM + nextGap, MEDIA_BLOCK_BOTTOM);
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+                return (this === second ? { top: MEDIA_BLOCK_BOTTOM + nextGap, bottom: 2 * MEDIA_BLOCK_BOTTOM } : { top: 0, bottom: MEDIA_BLOCK_BOTTOM }) as DOMRect;
+            });
+
+            first.dispatchEvent(new MouseEvent('mousemove', { clientY: MEDIA_BLOCK_BOTTOM + nextGap / 2, buttons: 0, bubbles: true }));
+            fixture.detectChanges();
+
+            expect(slotTop()).toBe(`${MEDIA_BLOCK_BOTTOM + nextGap / 2}px`);
+        });
     });
 
     it.each(['crczp-media-size-control', 'crczp-media-toolbar'])(

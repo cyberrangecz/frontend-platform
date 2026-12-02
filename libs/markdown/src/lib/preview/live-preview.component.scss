@@ -1,3 +1,4 @@
+@use '../media/media-tokens' as media;
 @use '../styles/presentation' as presentation;
 
 $page-padding: var(--space-xl);
@@ -222,6 +223,15 @@ $hairline-inward: 2px;
     margin: 0;
     padding-top: var(--space-xl);
     color: var(--mat-sys-on-surface-variant);
+}
+
+/// Takes the space an insert slot keeps below a media block, which the component reads in px.
+.preview-slot-probe {
+    position: absolute;
+    width: 0;
+    height: media.$insert-slot-clearance;
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .preview-drop-line {

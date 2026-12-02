@@ -34,7 +34,7 @@ const TAIL_CLASS = 'preview-tail';
 const DETAILS_BODY_CLASS = 'preview-details-body';
 /** Pixels an arrow key press on a width hairline widens or narrows the preview by. */
 const KEYBOARD_WIDTH_STEP = 40;
-/** How far, in pixels, the pointer may sit from the edge of a media block and still reach the slot beside it. */
+/** How far, in pixels, the pointer may sit from the line of an insert slot and still reach it. */
 const INSERT_SLOT_REACH = 12;
 const CARD_SELECTOR = 'crczp-attachment-media';
 const CARD_CONTROLS_SELECTOR = 'crczp-media-size-control, crczp-media-resize-handle, crczp-media-toolbar';
@@ -90,6 +90,7 @@ export class LivePreviewComponent {
     private readonly materials = inject(TrainingMaterials, { optional: true });
     private readonly intake = this.materials ? new MaterialIntake() : null;
     private readonly page = viewChild.required<ElementRef<HTMLElement>>('page');
+    private readonly slotProbe = viewChild.required<ElementRef<HTMLElement>>('slotProbe');
     private readonly previewWidth = inject(PreviewWidth);
     private readonly cards = inject(ATTACHMENT_CARDS);
 
@@ -526,12 +527,14 @@ export class LivePreviewComponent {
 
     /**
      * Finds the gap, between top-level entries or at either end of the page, that holds no text
-     * block on either side and lies within reach of the pointer.
+     * block on either side and lies within reach of the pointer. The line of a gap below a media
+     * block keeps the slot clearance under it, or the middle of the gap when the next block is closer.
      */
     private insertGapAt(clientY: number): DropGap | null {
         const entries = Array.from(this.page().nativeElement.querySelectorAll<HTMLElement>(':scope > [data-offset]')).filter(
             (entry) => !entry.classList.contains(TAIL_CLASS),
         );
+        const clearance = this.slotProbe().nativeElement.offsetHeight;
         let nearest: { gap: DropGap; distance: number } | null = null;
         for (let index = 0; index <= entries.length; index++) {
             const above = entries[index - 1];
@@ -541,11 +544,14 @@ export class LivePreviewComponent {
             }
             const aboveEdge = above?.getBoundingClientRect().bottom ?? null;
             const belowEdge = below?.getBoundingClientRect().top ?? null;
-            const center = ((aboveEdge ?? belowEdge ?? 0) + (belowEdge ?? aboveEdge ?? 0)) / 2;
-            const reach = Math.max(INSERT_SLOT_REACH, ((belowEdge ?? center) - (aboveEdge ?? center)) / 2);
+            const aboveBottom = above ? above.offsetTop + above.offsetHeight : null;
+            const room = aboveBottom !== null && below ? (below.offsetTop - aboveBottom) / 2 : Infinity;
+            const lineDrop = Math.min(clearance, room);
+            const center = aboveEdge !== null ? aboveEdge + lineDrop : (belowEdge ?? 0);
+            const reach = Math.max(INSERT_SLOT_REACH, ...[aboveEdge, belowEdge].map((edge) => Math.abs((edge ?? center) - center)));
             const distance = Math.abs(clientY - center);
             if (distance <= reach && (!nearest || distance < nearest.distance)) {
-                const top = above && below ? (above.offsetTop + above.offsetHeight + below.offsetTop) / 2 : above ? above.offsetTop + above.offsetHeight : (below?.offsetTop ?? 0) / 2;
+                const top = aboveBottom !== null ? aboveBottom + lineDrop : (below?.offsetTop ?? 0) / 2;
                 nearest = { gap: { offset: below ? Number(below.dataset['offset']) : this.markdown().length, top }, distance };
             }
         }
