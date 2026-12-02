@@ -21,6 +21,9 @@ const NARROW_VIEWPORT = { width: 480, height: 900 };
 const NARROWER_THAN_VIDEO_MINIMUM_VIEWPORT = { width: 320, height: 900 };
 const ROUNDING_TOLERANCE_PIXELS = 2;
 const DRAG_STEPS = 12;
+const RESIZE_ACTIVE_CLASS = /(^|\s)resize-handle--active(\s|$)/;
+const DRAG_IDENTITY_ATTRIBUTE = 'data-e2e-drag-identity';
+const SESSION_CHECK_TIMEOUT = 1000;
 const KEY_STEP_PIXELS = 16;
 const MAXIMUM_SCALE = 2;
 const VIDEO_MINIMUM_WIDTH = 352;
@@ -249,9 +252,42 @@ async function dragHandle(
         Math.max(startY + deltaY, 1),
         WIDE_VIEWPORT.height - 1,
     );
+    const pressTarget = await handle.evaluate(
+        (element, [x, y]) => {
+            const hit = element.ownerDocument.elementFromPoint(x, y);
+            return {
+                isHandle: hit === element,
+                description: hit
+                    ? `<${hit.tagName.toLowerCase()} class="${hit.getAttribute('class') ?? ''}">`
+                    : 'nothing',
+            };
+        },
+        [startX, startY],
+    );
+    expect
+        .soft(
+            pressTarget.isHandle,
+            `press at (${startX}, ${startY}) hit ${pressTarget.description} instead of the handle`,
+        )
+        .toBe(true);
+    await handle.evaluate((element, marker) => {
+        element.setAttribute(marker, '');
+    }, DRAG_IDENTITY_ATTRIBUTE);
+
     await page.mouse.move(startX, startY);
     await page.mouse.down();
+    await expect
+        .soft(handle, 'resize session started on press')
+        .toHaveClass(RESIZE_ACTIVE_CLASS, { timeout: SESSION_CHECK_TIMEOUT });
     await page.mouse.move(targetX, targetY, { steps: DRAG_STEPS });
+    await expect
+        .soft(handle, 'resize session still active mid-drag')
+        .toHaveClass(RESIZE_ACTIVE_CLASS, { timeout: SESSION_CHECK_TIMEOUT });
+    await expect
+        .soft(handle, 'handle element kept during drag')
+        .toHaveAttribute(DRAG_IDENTITY_ATTRIBUTE, '', {
+            timeout: SESSION_CHECK_TIMEOUT,
+        });
     const limits = await limitsOf(handle);
     await page.mouse.up();
     return limits;
