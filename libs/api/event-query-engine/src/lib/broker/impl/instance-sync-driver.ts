@@ -14,12 +14,14 @@ import {
     ReplaySubject,
     Subject,
     Subscription,
+    switchMap,
     take,
     tap,
+    throwError,
     timer,
 } from 'rxjs';
 import { PlatformEventType } from '@crczp/training-model';
-import { ErrorHandlerService } from '@crczp/utils';
+import { ErrorHandlerService, isNonRetryableHttpError } from '@crczp/utils';
 import { CacheSyncService } from '../../sync/sync.interface';
 import { SyncTableComplete } from '../../sync/sync-result.interface';
 import { notifyOutage } from './error-notifier';
@@ -43,6 +45,8 @@ const VOID = undefined as void;
  *
  * The sync loop is resilient: a failed cycle still emits a tick (readers that have already painted
  * keep their last data) and notifies the user once per outage rather than tearing the loop down.
+ * A failure that repeating cannot fix (a non-retryable 4xx such as 403) stops the loop instead and
+ * fails the attached readers with that error; a reader that connects later starts a fresh attempt.
  */
 export class InstanceSyncDriver {
     private readonly referenceCounts = new Map<PlatformEventType, number>();
@@ -50,6 +54,7 @@ export class InstanceSyncDriver {
     private readonly loaded$ = new ReplaySubject<ReadonlySet<PlatformEventType>>(1);
     private readonly tick$ = new Subject<void>();
     private readonly wake$ = new Subject<void>();
+    private readonly terminalFailure$ = new Subject<unknown>();
     private loopSubscription: Subscription | null = null;
     private outageActive = false;
 
@@ -94,7 +99,10 @@ export class InstanceSyncDriver {
                 take(1),
                 map(() => VOID),
             );
-            return concat(firstPaint, this.tick$);
+            return merge(
+                concat(firstPaint, this.tick$),
+                this.terminalFailure$.pipe(switchMap((error) => throwError(() => error))),
+            );
         }).pipe(finalize(() => this.deregister(types)));
     }
 
@@ -143,6 +151,9 @@ export class InstanceSyncDriver {
             });
             return concat(this.syncUnion(snapshot), afterSync).pipe(
                 catchError((err): Observable<void> => {
+                    if (isNonRetryableHttpError(err)) {
+                        return this.abandonLoop(err);
+                    }
                     const notify: Observable<never> = this.outageActive
                         ? EMPTY
                         : notifyOutage(err, this.errorHandler).pipe(catchError(() => EMPTY));
@@ -150,6 +161,13 @@ export class InstanceSyncDriver {
                     return concat(of(VOID), notify);
                 }),
             );
+        });
+    }
+
+    private abandonLoop(err: unknown): Observable<never> {
+        return defer(() => {
+            this.terminalFailure$.next(err);
+            return EMPTY;
         });
     }
 

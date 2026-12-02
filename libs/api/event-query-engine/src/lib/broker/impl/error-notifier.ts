@@ -20,7 +20,8 @@ export function notifyError(err: unknown, errorHandler: ErrorHandlerService): Ob
 /**
  * Logs an error and emits a user-facing notification without rethrowing, so the calling stream
  * survives the failure. Used by the resilient sync-driver loop, where a transient outage must not
- * tear down polling for every reader.
+ * tear down polling for every reader. The notification counts as background, so a repeating outage
+ * is shown once.
  *
  * @param err The error to report; non-Error values are stringified for the notification message.
  * @param errorHandler Service that surfaces the user-facing notification.
@@ -30,5 +31,7 @@ export function notifyError(err: unknown, errorHandler: ErrorHandlerService): Ob
 export function notifyOutage(err: unknown, errorHandler: ErrorHandlerService): Observable<never> {
     const message = err instanceof Error ? err.message : String(err);
     console.error(err);
-    return errorHandler.emitFrontendErrorNotification(message).pipe(ignoreElements());
+    return errorHandler
+        .emitFrontendErrorNotification(message, undefined, { background: true })
+        .pipe(ignoreElements());
 }

@@ -1,5 +1,14 @@
 import { inject, Injectable } from '@angular/core';
-import { HttpClient, HttpContext, HttpContextToken, HttpHeaders, HttpParams } from '@angular/common/http';
+import {
+    HttpClient,
+    HttpContext,
+    HttpContextToken,
+    HttpEvent,
+    HttpHandlerFn,
+    HttpHeaders,
+    HttpParams,
+    HttpRequest,
+} from '@angular/common/http';
 
 import { CacheTTL, parseDurationToMs, PortalConfig } from '@crczp/utils';
 
@@ -13,7 +22,7 @@ import {
 } from './pagination/pagination-types';
 
 import { PaginationMapper } from './pagination/pagination-mapper';
-import { map, Observable, of, switchMap, take, tap } from 'rxjs';
+import { map, MonoTypeOperatorFunction, Observable, of, switchMap, take, tap } from 'rxjs';
 import { handleJsonError } from './validation/json-error-converter';
 import { OffsetPaginatedResource } from './pagination/offset-paginated-resource';
 import { withCache } from '@ngneat/cashew';
@@ -24,6 +33,95 @@ type BodylessVerb = 'GET' | 'DELETE';
 type BodyVerb = 'POST' | 'PUT' | 'PATCH';
 
 export const SKIPPED_ERROR_CODES = new HttpContextToken<number[]>(() => []);
+
+/**
+ * Marks a request issued by a repeating background poll, so the error interceptor shows its
+ * repeated failure once instead of on every cycle.
+ */
+export const BACKGROUND_REQUEST = new HttpContextToken<boolean>(() => false);
+
+/**
+ * Builds the request context that flags a request as a background poll or as a user action.
+ * @param background True when a repeating background poll issues the request.
+ */
+export function backgroundRequestContext(background: boolean): HttpContext {
+    return new HttpContext().set(BACKGROUND_REQUEST, background);
+}
+
+/**
+ * Carries the title of the user action a request belongs to, so the error interceptor titles the
+ * error dialog after the action instead of after the failure code. Null leaves the dialog with
+ * its generic title.
+ */
+export const ERROR_TITLE = new HttpContextToken<string | null>(() => null);
+
+/**
+ * Marks a request whose failure the error interceptor leaves unreported, because the caller
+ * reports it.
+ */
+export const SILENT_REQUEST = new HttpContextToken<boolean>(() => false);
+
+interface ErrorScope {
+    title: string | null;
+    silent: boolean;
+}
+
+let currentErrorScope: ErrorScope = { title: null, silent: false };
+
+function inErrorScope<T>(change: Partial<ErrorScope>): MonoTypeOperatorFunction<T> {
+    return (source) =>
+        new Observable<T>((subscriber) => {
+            const outerScope = currentErrorScope;
+            currentErrorScope = { ...outerScope, ...change };
+            try {
+                return source.subscribe(subscriber);
+            } finally {
+                currentErrorScope = outerScope;
+            }
+        });
+}
+
+/**
+ * Titles the error dialog of every request the source issues while it is being subscribed to.
+ * A request issued later, such as a reload chained after the source emits, keeps the generic title.
+ * @param title Name of the user action, shown as the dialog title when a request of it fails.
+ */
+export function withErrorTitle<T>(title: string): MonoTypeOperatorFunction<T> {
+    return inErrorScope({ title });
+}
+
+/**
+ * Keeps the error interceptor from reporting a failure of any request the source issues while it
+ * is being subscribed to; the caller reports the outcome itself.
+ */
+export function withoutErrorDialog<T>(): MonoTypeOperatorFunction<T> {
+    return inErrorScope({ silent: true });
+}
+
+/**
+ * Tags a request with the error scope in effect while it is issued. Runs first in the interceptor
+ * chain, where a request is still issued synchronously by the subscription that scoped it.
+ */
+export function errorScopeInterceptor(
+    request: HttpRequest<unknown>,
+    next: HttpHandlerFn,
+): Observable<HttpEvent<unknown>> {
+    const { title, silent } = currentErrorScope;
+    if (title === null && !silent) {
+        return next(request);
+    }
+    const context = new HttpContext();
+    for (const token of request.context.keys()) {
+        context.set(token, request.context.get(token));
+    }
+    if (title !== null) {
+        context.set(ERROR_TITLE, title);
+    }
+    if (silent) {
+        context.set(SILENT_REQUEST, true);
+    }
+    return next(request.clone({ context }));
+}
 
 type SplitCacheConfig<TEl, TId extends string | number> = {
     ids: TId[];
@@ -189,6 +287,20 @@ abstract class BaseRequestBuilder<TRecv, TOut = TRecv> {
             ),
         };
         this.expectedErrors = expectedErrors;
+        return this;
+    }
+
+    /**
+     * Mark the request as a repeating background poll, so a repeated failure is reported once.
+     */
+    asBackground() {
+        this.options = {
+            ...this.options,
+            context: (this.options.context ?? new HttpContext()).set(
+                BACKGROUND_REQUEST,
+                true,
+            ),
+        };
         return this;
     }
 
@@ -392,6 +504,10 @@ class BodylessRequestBuilder<TRecv, TOut = TRecv> extends BaseRequestBuilder<
             if (skippedErrors.length > 0) {
                 cacheContext.set(SKIPPED_ERROR_CODES, skippedErrors);
             }
+            cacheContext.set(
+                BACKGROUND_REQUEST,
+                existingContext.get(BACKGROUND_REQUEST),
+            );
         }
         this.options = {
             ...this.options,

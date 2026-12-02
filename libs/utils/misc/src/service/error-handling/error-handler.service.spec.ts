@@ -84,4 +84,49 @@ describe('ErrorHandlerService Java API error notifications', () => {
 
         expect(emittedNotifications[0]?.additionalInfo).toEqual(['Plain text failure']);
     });
+
+    it('shows an identical user action failure every time', () => {
+        failWith(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+        failWith(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+
+        expect(emittedNotifications).toHaveLength(2);
+    });
+
+    describe('background errors', () => {
+        function failInBackground(url: string, body: unknown): void {
+            const response = new HttpErrorResponse({ url, status: 400, statusText: 'Bad Request', error: body });
+            service.emitAPIError(response, 'Operation', { background: true }).subscribe();
+        }
+
+        it('shows an identical failure once while it is suppressed', () => {
+            failInBackground(TRAINING_BASE_PATH + 'runs?page=1', { message: 'Denied' });
+            failInBackground(TRAINING_BASE_PATH + 'runs?page=2', { message: 'Denied' });
+
+            expect(emittedNotifications).toHaveLength(1);
+        });
+
+        it('shows a failure of another resource', () => {
+            failInBackground(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+            failInBackground(TRAINING_BASE_PATH + 'instances', { message: 'Denied' });
+
+            expect(emittedNotifications).toHaveLength(2);
+        });
+
+        it('shows an identical failure again once the suppression window has passed', () => {
+            vi.useFakeTimers();
+            failInBackground(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+            vi.advanceTimersByTime(60_000);
+            failInBackground(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+            vi.useRealTimers();
+
+            expect(emittedNotifications).toHaveLength(2);
+        });
+
+        it('does not suppress an identical failure of a user action', () => {
+            failInBackground(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+            failWith(TRAINING_BASE_PATH + 'runs', { message: 'Denied' });
+
+            expect(emittedNotifications).toHaveLength(2);
+        });
+    });
 });

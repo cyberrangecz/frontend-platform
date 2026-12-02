@@ -9,20 +9,33 @@ import {
     SentinelNotificationTypeEnum
 } from '@sentinel/layout/notification';
 import { Observable, of, Subject } from 'rxjs';
-import { filter, map } from 'rxjs/operators';
+import { filter, finalize, map, shareReplay } from 'rxjs/operators';
 import { PortalConfig } from '../../types/config';
 import { Event, NavigationError, Router } from '@angular/router';
+
+/** Tunes how an error notification is raised. */
+export interface ErrorReportOptions {
+    /**
+     * Marks the error as raised by a repeating background request rather than a user action, so an
+     * identical failure is shown once instead of on every cycle.
+     */
+    background?: boolean;
+}
 
 @Injectable({ providedIn: 'root' })
 /**
  * Resolves type of error and emits alert with appropriate message
  */
 export class ErrorHandlerService implements ErrorHandler {
+    /** How long an identical error stays suppressed after its notification closes. */
+    private static readonly DUPLICATE_SUPPRESSION_MS = 10_000;
+
     private config = inject(PortalConfig);
     private notificationService = inject(SentinelNotificationService);
     private dialog = inject(MatDialog);
     private router = inject(Router);
 
+    private suppressedUntilByKey = new Map<string, number>();
     private navigationErrorSubject = new Subject<NavigationError>();
     public navigationError$ = this.navigationErrorSubject.asObservable();
 
@@ -55,6 +68,7 @@ export class ErrorHandlerService implements ErrorHandler {
     emitAPIError(
         err: HttpErrorResponse,
         operation: string,
+        options?: ErrorReportOptions,
     ): Observable<boolean> {
         console.error(err);
         const notification: SentinelNotification = {
@@ -75,10 +89,10 @@ export class ErrorHandlerService implements ErrorHandler {
                 msg.toString(),
             ];
             this.checkForClockSyncErr(err, notification);
-            return this.safeEmit(
-                this.notificationService,
-                'emit',
+            return this.emit(
+                `${err?.status}|${this.pathOf(err?.url)}|${operation}`,
                 notification,
+                options,
             );
         }
 
@@ -99,18 +113,79 @@ export class ErrorHandlerService implements ErrorHandler {
             ];
         }
 
-        return this.safeEmit(this.notificationService, 'emit', notification);
+        return this.emit(
+            `${err.status}|${this.pathOf(err.url)}|${operation}`,
+            notification,
+            options,
+        );
     }
 
     emitFrontendErrorNotification(
         error: string,
         source?: string,
+        options?: ErrorReportOptions,
     ): Observable<boolean> {
-        return this.safeEmit(this.notificationService, 'emit', {
-            type: SentinelNotificationTypeEnum.Error,
-            title: source || 'Error',
-            additionalInfo: this.toNotificationLines(error),
-        });
+        const title = source || 'Error';
+        return this.emit(
+            `frontend|${title}|${error}`,
+            {
+                type: SentinelNotificationTypeEnum.Error,
+                title,
+                additionalInfo: this.toNotificationLines(error),
+            },
+            options,
+        );
+    }
+
+    /**
+     * Raises the notification, once per call for a user action and de-duplicated for a background
+     * error.
+     */
+    private emit(
+        key: string,
+        notification: SentinelNotification,
+        options?: ErrorReportOptions,
+    ): Observable<boolean> {
+        return options?.background
+            ? this.emitOnce(key, notification)
+            : this.safeEmit(this.notificationService, 'emit', notification);
+    }
+
+    /**
+     * Emits the notification unless an identical one (same key) is on screen or closed within the
+     * suppression window, so a repeating background failure shows a single dialog and is stored
+     * once.
+     *
+     * @returns Whether the user confirmed the notification's action; false for a suppressed one.
+     */
+    private emitOnce(
+        key: string,
+        notification: SentinelNotification,
+    ): Observable<boolean> {
+        const now = Date.now();
+        if ((this.suppressedUntilByKey.get(key) ?? 0) > now) {
+            return of(false);
+        }
+        this.suppressedUntilByKey.set(key, Infinity);
+        const outcome$ = this.safeEmit(
+            this.notificationService,
+            'emit',
+            notification,
+        ).pipe(
+            finalize(() =>
+                this.suppressedUntilByKey.set(
+                    key,
+                    Date.now() + ErrorHandlerService.DUPLICATE_SUPPRESSION_MS,
+                ),
+            ),
+            shareReplay({ bufferSize: 1, refCount: false }),
+        );
+        outcome$.subscribe();
+        return outcome$;
+    }
+
+    private pathOf(url: string | null | undefined): string {
+        return (url ?? '').split(/[?#]/)[0];
     }
 
     /**
