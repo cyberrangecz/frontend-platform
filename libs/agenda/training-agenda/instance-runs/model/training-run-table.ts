@@ -45,11 +45,7 @@ export class TrainingRunTable extends TableModel<
         ];
         const rows = resource.elements.map((element) => {
             element.trainingInstanceId = trainingInstance.id;
-            return TrainingRunTable.createRow(
-                element,
-                service,
-                trainingInstance,
-            );
+            return TrainingRunTable.createRow(element, service);
         });
         super(rows, columns);
         this.selectable = false;
@@ -60,7 +56,6 @@ export class TrainingRunTable extends TableModel<
     private static createRow(
         element: TrainingRun,
         service: TrainingRunService,
-        instance: TrainingInstance,
     ): LinkedRow<TrainingRunRowAdapter> {
         const datePipe = new DatePipe('en-EN');
         const adapter = element as TrainingRunRowAdapter;
@@ -77,19 +72,18 @@ export class TrainingRunTable extends TableModel<
             adapter.endTimeFormatted = '-';
             adapter.duration = '-';
         }
-        return new LinkedRow(adapter, this.createActions(element, service, instance));
+        return new LinkedRow(adapter, this.createActions(element, service));
     }
 
     private static createActions(
         element: TrainingRun,
         service: TrainingRunService,
-        instance: TrainingInstance,
     ): RowAction[] {
         return [
             new DeleteAction(
                 'Delete training run with sandbox',
                 of(false),
-                defer(() => service.delete(element, instance.localEnvironment)),
+                defer(() => service.delete(element)),
             ),
         ];
     }

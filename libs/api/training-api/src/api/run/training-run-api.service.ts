@@ -134,12 +134,6 @@ export abstract class LinearRunApi {
     abstract finish(trainingRunId: number): Observable<any>;
 
     /**
-     * Sends http request to archive training run
-     * @param trainingRunId id of a training run which should be archived
-     */
-    abstract archive(trainingRunId: number): Observable<any>;
-
-    /**
      * Sends http request to move to specified finished level
      * @param trainingRunId id of a training run in which level should be accessed
      * @param levelId id of a level, which to be switched to

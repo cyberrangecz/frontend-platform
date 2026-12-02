@@ -21,9 +21,8 @@ export interface TrainingRunDTO {
     command_logging_state?: boolean;
 }
 
-export type TrainingRunDTOStateEnum = 'RUNNING' | 'FINISHED' | 'ARCHIVED';
+export type TrainingRunDTOStateEnum = 'RUNNING' | 'FINISHED';
 export const TrainingRunDTOStateEnum = {
     RUNNING: 'RUNNING' as TrainingRunDTOStateEnum,
     FINISHED: 'FINISHED' as TrainingRunDTOStateEnum,
-    ARCHIVED: 'ARCHIVED' as TrainingRunDTOStateEnum,
 };

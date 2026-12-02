@@ -7,8 +7,6 @@ function stateFromDTO(state: string): TrainingRunStateEnum {
     switch (state) {
         case 'FINISHED':
             return TrainingRunStateEnum.FINISHED;
-        case 'ARCHIVED':
-            return TrainingRunStateEnum.ARCHIVED;
         default:
             return TrainingRunStateEnum.RUNNING;
     }

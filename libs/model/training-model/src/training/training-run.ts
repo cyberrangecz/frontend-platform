@@ -30,7 +30,7 @@ export class TrainingRun {
     id!: number;
     sandboxInstanceId!: string;
     sandboxInstanceAllocationId!: number;
-    /** Sandbox the run held before it was archived; unset for a run never archived. */
+    /** Sandbox the run held before its sandbox was replaced; unset for a run never replaced. */
     previousSandboxInstanceId?: string | null;
     trainingInstanceId!: number;
     trainingDefinitionId!: number;
