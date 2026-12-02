@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { markdownBlocksOf } from './markdown-blocks';
-import { relabelReference, relinkReference, removeReference, resizeReference, revertEdit } from './level-edits';
+import { labelAfterRelink, relabelReference, relinkReference, removeReference, resizeReference, revertEdit } from './level-edits';
 import { paragraphPartsOf } from './markdown-blocks';
 
 const IMAGE = '![diagram](attachment:aaa)';
@@ -179,5 +179,19 @@ describe('relinking a sized reference', () => {
 
     it('keeps the saved width when the new file displays at one', () => {
         expect(relinkReference(markdown, block, references[0], 'bbb', 'clip', true).markdown).toBe('![clip](attachment:bbb?maxWidth=480)\n\nText');
+    });
+});
+
+describe('labelAfterRelink', () => {
+    it('takes the new file name when the label is still the previous file name', () => {
+        expect(labelAfterRelink('red.png', 'clip.mp4', 'red.png')).toBe('clip.mp4');
+    });
+
+    it('keeps a label the author wrote', () => {
+        expect(labelAfterRelink('red.png', 'clip.mp4', 'Red square')).toBe('Red square');
+    });
+
+    it('keeps the label when the previous file is unknown', () => {
+        expect(labelAfterRelink(undefined, 'clip.mp4', 'red.png')).toBe('red.png');
     });
 });

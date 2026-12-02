@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, forwardRef, inject, Injector, input, signal } from '@angular/core';
+import {
+    booleanAttribute,
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    forwardRef,
+    inject,
+    Injector,
+    input,
+    signal,
+} from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
 import { MarkdownEditingLock } from './markdown-editing-lock';
@@ -27,7 +37,10 @@ const lineFeedsOf = (text: string): string => text.replace(/\r\n?/g, '\n');
     providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => MarkdownEditorComponent), multi: true }],
     templateUrl: './markdown-editor.component.html',
     styleUrl: './markdown-editor.component.scss',
-    host: { '(focusout)': 'onTouched()' },
+    host: {
+        '(focusout)': 'onTouched()',
+        '[class.markdown-editor--viewport-sized]': 'viewportSized()',
+    },
 })
 export class MarkdownEditorComponent implements ControlValueAccessor {
     private readonly dialog = inject(MatDialog);
@@ -36,6 +49,8 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
 
     /** Title of the expanded editor header. */
     readonly label = input('Content');
+    /** Sizes the editor to a share of the viewport height instead of its fixed default height. */
+    readonly viewportSized = input(false, { transform: booleanAttribute });
 
     protected readonly markdown = signal('');
     private readonly disabledByForm = signal(false);

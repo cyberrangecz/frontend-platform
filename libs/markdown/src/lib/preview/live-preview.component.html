@@ -1,6 +1,6 @@
 <div
     class="preview-frame"
-    [style.max-width.%]="widthPercent()"
+    [style.max-width.px]="previewWidthPixels()"
 >
     <div
         class="preview-guides"
@@ -14,9 +14,8 @@
                 aria-orientation="vertical"
                 [attr.aria-label]="side === 'end' ? 'Preview width, right edge' : 'Preview width, left edge'"
                 tabindex="0"
-                [attr.aria-valuemin]="widthBounds.min"
-                [attr.aria-valuemax]="widthBounds.max"
-                [attr.aria-valuenow]="widthPercent()"
+                [attr.aria-valuemin]="minPreviewWidth"
+                [attr.aria-valuenow]="previewWidthPixels()"
                 (pointerdown)="onHairlinePointerDown($event)"
                 (pointermove)="onHairlinePointerMove($event)"
                 (pointerup)="onHairlinePointerEnd()"
@@ -29,6 +28,7 @@
         #page
         class="preview-page"
         (dragstart)="$event.preventDefault()"
+        (mousedown)="onWhitespaceMousedown($event)"
     >
         @for (item of items(); track item.key) {
             @if (item.type === 'details') {
@@ -75,7 +75,6 @@
             tabindex="0"
             aria-label="Write at the end of the level"
             [attr.data-offset]="markdown().length"
-            (mousedown)="onTailActivate($event)"
             (keydown.enter)="onTailActivate($event)"
         >
             @if (items().length === 0) {
