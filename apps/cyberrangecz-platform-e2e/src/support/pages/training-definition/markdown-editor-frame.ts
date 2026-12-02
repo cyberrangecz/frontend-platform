@@ -4,6 +4,7 @@ import type { AttachmentFixture } from '../../scenario/attachment-fixtures';
 
 /** Drags files in from outside the browser onto an element, the way the OS file manager does, at the given edge of it. */
 export async function dropFiles(target: Locator, files: readonly AttachmentFixture[], edge: DropEdge = 'middle'): Promise<void> {
+    await target.scrollIntoViewIfNeeded();
     const box = await target.boundingBox();
     if (box === null) {
         throw new Error('The drop target must be visible');
