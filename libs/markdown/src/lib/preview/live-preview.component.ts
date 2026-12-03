@@ -95,8 +95,22 @@ export class LivePreviewComponent {
     private readonly cards = inject(ATTACHMENT_CARDS);
 
     protected readonly previewWidthPixels = this.previewWidth.width;
-    protected readonly minPreviewWidth = MIN_PREVIEW_WIDTH;
     protected readonly resizing = signal(false);
+
+    /** The narrowest the preview can be: the preview minimum, capped at the width of the editor. */
+    protected minimumPreviewWidth(): number {
+        return Math.min(MIN_PREVIEW_WIDTH, this.maximumPreviewWidth());
+    }
+
+    /** The widest the preview can be: the width of the editor. */
+    protected maximumPreviewWidth(): number {
+        return this.element.clientWidth;
+    }
+
+    /** The width the preview shows: the chosen width, or the page's own width before one is chosen. */
+    protected displayedPreviewWidth(): number {
+        return this.previewWidthPixels() ?? this.page().nativeElement.offsetWidth;
+    }
 
     readonly markdown = model.required<string>();
 
@@ -440,8 +454,8 @@ export class LivePreviewComponent {
         const outward = (event.key === 'ArrowRight') === (side === 'end');
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
-            const current = this.previewWidthPixels() ?? this.page().nativeElement.offsetWidth;
-            this.previewWidth.set(Math.min(this.element.clientWidth, current + (outward ? KEYBOARD_WIDTH_STEP : -KEYBOARD_WIDTH_STEP)));
+            const current = this.displayedPreviewWidth();
+            this.previewWidth.set(Math.min(this.maximumPreviewWidth(), current + (outward ? KEYBOARD_WIDTH_STEP : -KEYBOARD_WIDTH_STEP)));
             this.previewWidth.remember();
         }
     }

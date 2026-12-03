@@ -23,3 +23,4 @@ export * from './api/definition/training-attachment-api.service';
 export * from './api/definition/attachment-url-cache.service';
 export * from './api/definition/attachment-byte-store.service';
 export * from './api/definition/attachment-store-cleanup.service';
+export { BUDGET_EXCEEDED_STATUS } from './api/definition/attachment-save-error';

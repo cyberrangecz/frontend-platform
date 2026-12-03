@@ -33,6 +33,11 @@ const NO_OUTPUT_COPY: EmptyStateCopy = {
     description: 'This stage finished without writing any output.',
 };
 
+const SKIPPED_COPY: EmptyStateCopy = {
+    heading: 'Stage skipped',
+    description: 'An earlier stage of this allocation failed, so this stage did not run.',
+};
+
 const FAILED_COPY: EmptyStateCopy = {
     heading: 'No output',
     description: 'This stage failed without writing any output.',
@@ -93,9 +98,10 @@ export class AllocationStageDetailComponent {
         if (!isSettled || this.outputsState().status !== 'fetched') {
             return null;
         }
-        return stage.hasFailed() && !stage.failedByEarlierStage
-            ? FAILED_COPY
-            : NO_OUTPUT_COPY;
+        if (stage.failedByEarlierStage) {
+            return SKIPPED_COPY;
+        }
+        return stage.hasFailed() ? FAILED_COPY : NO_OUTPUT_COPY;
     });
 
     private observeOutputs() {

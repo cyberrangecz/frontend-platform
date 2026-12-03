@@ -237,7 +237,7 @@ export async function readFailedStageLog(sandbox: ApiClient, unit: AllocationUni
 /**
  * Whether a chain's allocation unit can carry on: it still exists and its allocation did not
  * fail. A failed unit is handed to `beforeRemoval`, then removed and awaited, so the pool slot
- * is free for a fresh allocation.
+ * is free for a fresh allocation. A rejection of `beforeRemoval` is only logged: the removal always follows.
  */
 export async function keepOrRemoveAllocationUnit(
     sandbox: ApiClient,
@@ -252,7 +252,9 @@ export async function keepOrRemoveAllocationUnit(
     if (!unit.allocation_request.stages.includes('FAILED')) {
         return true;
     }
-    await beforeRemoval?.(unit);
+    await beforeRemoval?.(unit).catch((error: unknown) =>
+        console.warn(`Diagnostics of allocation unit ${unit.id} failed before its removal`, error),
+    );
     await requestAllocationUnitRemoval(sandbox, unit);
     await waitUntilNoUnitLeft(sandbox, poolId, async () =>
         (await listAllocationUnits(sandbox, poolId)).filter((candidate) => candidate.id === allocationUnitId),

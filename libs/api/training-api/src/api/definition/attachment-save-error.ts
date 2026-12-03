@@ -1,15 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, OperatorFunction, throwError } from 'rxjs';
 
-const BUDGET_EXCEEDED_STATUS = 413;
+export const BUDGET_EXCEEDED_STATUS = 413;
 
 const BUDGET_EXCEEDED_TEXT = 'The files of this training definition take more than its materials budget allows. Remove a file and save again.';
 
 /**
  * Gives a save rejected for exceeding the materials budget (413) a message naming the cause: the
  * server's message when its body has one, a fixed text otherwise. Every other failure passes
- * through unchanged. The error stays an HttpErrorResponse, so existing error handlers show it
- * unchanged.
+ * through unchanged. The error stays an HttpErrorResponse, so an error handler can show it as is.
  */
 export function withAttachmentSaveMessages<T>(): OperatorFunction<T, T> {
     return catchError((error: unknown) => {

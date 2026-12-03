@@ -223,6 +223,7 @@ $hairline-inward: 2px;
     margin: 0;
     padding-top: var(--space-xl);
     color: var(--mat-sys-on-surface-variant);
+    font-style: italic;
 }
 
 /// Takes the space an insert slot keeps below a media block, which the component reads in px.

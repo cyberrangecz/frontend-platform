@@ -128,6 +128,17 @@ describe('LivePreviewComponent insert slot', () => {
         expect(host.querySelector('.preview-drop-line--insert')).toBeNull();
     });
 
+    it('announces the editor width as the separator maximum and the page width before any resize', () => {
+        Object.defineProperty(host, 'clientWidth', { value: 800 });
+        Object.defineProperty(host.querySelector('.preview-page'), 'offsetWidth', { value: 500 });
+        fixture.componentRef.setInput('markdown', `${referenceMarkdownOf(METADATA)}\n\nchanged`);
+        fixture.detectChanges();
+
+        const separator = host.querySelector('[role="separator"]') as HTMLElement;
+        expect(separator.getAttribute('aria-valuemax')).toBe('800');
+        expect(separator.getAttribute('aria-valuenow')).toBe('500');
+    });
+
     describe('line below a media block', () => {
         function measure(element: Element, offsetTop: number, offsetHeight: number): void {
             Object.defineProperty(element, 'offsetTop', { value: offsetTop });

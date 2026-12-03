@@ -1,14 +1,22 @@
 import { inject, Injectable, Injector } from '@angular/core';
 import { DefinitionTrainingMaterials } from '@crczp/training-agenda/internal';
-import { LinearTrainingDefinitionApi } from '@crczp/training-api';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+    BUDGET_EXCEEDED_STATUS,
+    LinearTrainingDefinitionApi,
+} from '@crczp/training-api';
 import { TrainingDefinitionWithLevels } from '@crczp/training-model';
-import { combineLatest, EMPTY, Observable } from 'rxjs';
-import { map, tap } from 'rxjs/operators';
+import { combineLatest, EMPTY, Observable, throwError } from 'rxjs';
+import { catchError, map, tap } from 'rxjs/operators';
 import { TrainingDefinitionChangeEvent } from '../../../model/events/training-definition-change-event';
 import { TrainingDefinitionEditService } from './training-definition-edit.service';
 import { LevelEditService } from '../level/level-edit.service';
 import { createDefaultLevels } from '../level/new-level.factory';
-import { LoadingTracker, NotificationService } from '@crczp/utils';
+import {
+    ErrorHandlerService,
+    LoadingTracker,
+    NotificationService,
+} from '@crczp/utils';
 import { withErrorTitle } from '@crczp/api-common';
 
 /**
@@ -20,6 +28,7 @@ import { withErrorTitle } from '@crczp/api-common';
 export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEditService {
     private api = inject(LinearTrainingDefinitionApi);
     private notificationService = inject(NotificationService);
+    private errorHandler = inject(ErrorHandlerService);
     private levelEditService = inject(LevelEditService);
     private injector = inject(Injector);
 
@@ -70,6 +79,22 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
         this.editModeSubject$.next(trainingDefinition !== null);
     }
 
+    /**
+     * Shows a save rejected for exceeding the materials budget, the one failure the request leaves
+     * unreported, and passes every error on.
+     */
+    private reportBudgetRejection<T>(operation: string) {
+        return catchError<T, Observable<never>>((error: unknown) => {
+            if (
+                error instanceof HttpErrorResponse &&
+                error.status === BUDGET_EXCEEDED_STATUS
+            ) {
+                this.errorHandler.emitAPIError(error, operation);
+            }
+            return throwError(() => error);
+        });
+    }
+
     private update(): Observable<null> {
         const definition = this.trainingDefinitionSubject$.getValue();
         definition.levels = this.levelEditService.getLevels();
@@ -77,6 +102,7 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
         return this.loadingTracker.trackRequest(() =>
             this.api.update(definition, this.materials().pendingUploads()).pipe(
                 withErrorTitle('Saving training definition'),
+                this.reportBudgetRejection('Saving training definition'),
                 tap({
                     next: (saved) => {
                         this.notificationService.emit(
@@ -100,6 +126,7 @@ export class TrainingDefinitionEditConcreteService extends TrainingDefinitionEdi
         return this.loadingTracker.trackRequest(() =>
             this.api.create(definition, this.materials().pendingUploads()).pipe(
                 withErrorTitle('Creating training definition'),
+                this.reportBudgetRejection('Creating training definition'),
                 tap({
                     next: (created) => {
                         this.notificationService.emit(

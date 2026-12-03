@@ -44,6 +44,12 @@ describe('getCachedRunIds', () => {
 
         expect((await getCachedRunIds(cache.db, 1)).sort()).toEqual([10, 20]);
     });
+
+    it('lists a run that has only a level event cached', async () => {
+        await insert(cache.db, [makeLevelStartedRow({ instance_id: 1, training_run_id: 40 })]);
+
+        expect(await getCachedRunIds(cache.db, 1)).toEqual([40]);
+    });
 });
 
 describe('deleteRuns', () => {

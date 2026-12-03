@@ -177,6 +177,24 @@ describe('AttachmentByteStore', () => {
         expect(await read()).toBeUndefined();
     });
 
+    it('drops a write whose user signed out while its bytes were being read', async () => {
+        const slowBlob = new Blob(['x']);
+        const pending = done(store.write(definitionId, 'file', 'hash', slowBlob));
+        authentication.activeUser$.next(undefined);
+        await pending;
+        authentication.signIn(5);
+
+        expect(await storedRecords()).toEqual([]);
+    });
+
+    it('drops a write for a run deleted while its bytes were being read', async () => {
+        const pending = done(store.write(definitionId, 'file', 'run', new Blob(['x']), 30));
+        await done(store.deleteRun(30));
+        await pending;
+
+        expect(await storedRecords()).toEqual([]);
+    });
+
     it('neither reads nor stores without a signed-in user', async () => {
         authentication.activeUser$.next(undefined);
 

@@ -50,6 +50,7 @@ class AttachmentDatabase extends Dexie {
 export class AttachmentByteStore {
     private readonly authentication = inject(SentinelAuthService);
     private readonly database = new AttachmentDatabase();
+    private readonly finishedRunIds = new Set<number>();
 
     /** The stored bytes; undefined when none are stored, they expired, or the record holds no bytes. */
     read(definitionId: number, kind: AttachmentKind, hash: string): Observable<Blob | undefined> {
@@ -67,21 +68,27 @@ export class AttachmentByteStore {
 
     /**
      * Stores the blob's bytes and MIME type for the signed-in user, expiring them after the stored lifetime; bytes shown
-     * in a training run are marked with it. Completes without a value once written or failed.
+     * in a training run are marked with it. A write whose user signed out, or whose run was deleted, before the bytes
+     * were read is dropped. Completes without a value once written, dropped or failed.
      */
     write(definitionId: number, kind: AttachmentKind, hash: string, blob: Blob, runId?: number): Observable<never> {
         return this.withUser(
-            async (userId) =>
-                this.database.attachments.put({
+            async (userId) => {
+                const bytes = await blob.arrayBuffer();
+                if (this.activeUserId() !== userId || (runId !== undefined && this.finishedRunIds.has(runId))) {
+                    return;
+                }
+                await this.database.attachments.put({
                     userId,
                     definitionId,
                     kind,
                     hash,
-                    bytes: await blob.arrayBuffer(),
+                    bytes,
                     type: blob.type,
                     expiresAt: addDays(Date.now(), STORED_ATTACHMENT_LIFETIME_DAYS).getTime(),
                     ...(runId !== undefined && { runId }),
-                }),
+                });
+            },
             undefined,
         ).pipe(switchMap(() => EMPTY));
     }
@@ -103,9 +110,13 @@ export class AttachmentByteStore {
         return this.deleteWith(() => this.database.attachments.where('expiresAt').belowOrEqual(Date.now()).delete());
     }
 
-    /** Deletes the bytes the signed-in user was shown in the run; completes without a value once done or failed. */
+    /**
+     * Deletes the bytes the signed-in user was shown in the run and drops later writes for it; completes without a
+     * value once done or failed.
+     */
     deleteRun(runId: number): Observable<never> {
         return this.deleteWith(() => {
+            this.finishedRunIds.add(runId);
             const userId = this.activeUserId();
             return userId === undefined
                 ? undefined

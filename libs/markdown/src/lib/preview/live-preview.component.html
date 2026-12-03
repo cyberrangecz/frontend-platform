@@ -14,8 +14,9 @@
                 aria-orientation="vertical"
                 [attr.aria-label]="side === 'end' ? 'Preview width, right edge' : 'Preview width, left edge'"
                 tabindex="0"
-                [attr.aria-valuemin]="minPreviewWidth"
-                [attr.aria-valuenow]="previewWidthPixels()"
+                [attr.aria-valuemin]="minimumPreviewWidth()"
+                [attr.aria-valuemax]="maximumPreviewWidth()"
+                [attr.aria-valuenow]="displayedPreviewWidth()"
                 (pointerdown)="onHairlinePointerDown($event)"
                 (pointermove)="onHairlinePointerMove($event)"
                 (pointerup)="onHairlinePointerEnd()"
@@ -78,7 +79,7 @@
             (keydown.enter)="onTailActivate($event)"
         >
             @if (items().length === 0) {
-                <p class="preview-empty">The level has no content yet. Click or press Enter here to start writing.</p>
+                <p class="preview-empty">The level has no content yet. Click here to start writing</p>
             }
         </div>
         <div #slotProbe class="preview-slot-probe" aria-hidden="true"></div>
