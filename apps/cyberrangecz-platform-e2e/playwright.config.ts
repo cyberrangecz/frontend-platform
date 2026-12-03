@@ -43,6 +43,9 @@ const SANDBOX_DEFINITION_ORDER = SANDBOX_DEFINITION_SPECS.flatMap((spec) =>
 
 const allOf = (suffix: string) => BROWSER_KEYS.map((browser) => `${browser}-${suffix}`);
 
+/** Specs of the one serial sandbox project, run one file after another so their sandboxes never add up. */
+const SERIAL_SANDBOX_SPECS = /[\\/]src[\\/](pool-actions|trainee-allocation)[\\/].*\.spec\.ts$/;
+
 /**
  * Title of the sandbox maintenance test that reads a ready sandbox of the shared pool, which only
  * the chains allocate. It runs in its own project after the chains, not with the other
@@ -76,8 +79,8 @@ const lastSandboxDefinitionProject = (browser: BrowserKey) =>
 /**
  * Projects of one browser: its page specs, its sandbox chain, the confirmation that every
  * chain left a run, the multi-trainee review, the destructive teardown that runs once every
- * review has ended, whatever the reviews' results, and the trainee's logout after its pages and
- * review. Every project of a browser other than Chromium skips the tests tagged as API only.
+ * review, the serial sandbox project and the shared pool read have ended, whatever their
+ * results, and the trainee's logout after its pages and review. Every project of a browser other than Chromium skips the tests tagged as API only.
  */
 function browserProjects(browser: BrowserKey): Project<SuiteOptions>[] {
     const use = { ...DEVICES[browser], browserKey: browser };
@@ -93,7 +96,7 @@ function browserProjects(browser: BrowserKey): Project<SuiteOptions>[] {
             use,
         },
         ...sandboxDefinitionProjects(browser),
-        { name: `${browser}-chain`, testDir: './src/chain', dependencies: ['shared', 'chromium-trainee-allocation'], use },
+        { name: `${browser}-chain`, testDir: './src/chain', dependencies: ['shared', 'chromium-sandbox-maintenance'], use },
         {
             name: `${browser}-runs-ready`,
             testDir: './src/review',
@@ -124,6 +127,25 @@ function browserProjects(browser: BrowserKey): Project<SuiteOptions>[] {
  * The e2e suite of the platform frontend, run against the frontend at
  * https://localhost:4200 and the devel backends. Every test records video and a final screenshot;
  * the slideshow reporter chains them into one HTML player.
+ *
+ * Playwright starts a phase only when the previous one has ended, and a project joins the first
+ * phase in which all its dependencies have ended; the cloud RAM quota holds 6 sandboxes beyond
+ * the platform's own load, so the phases keep at most 6 sandboxes up:
+ * 1. `auth`, then `shared` and `cloud-usage-audit`.
+ * 2. The page specs, the sandbox definition projects' first step and `chromium-sandbox-maintenance`,
+ *    listed before the page projects so it starts first; it is the only project that allocates
+ *    in this phase (peak 4 sandboxes).
+ * 3. The three `{browser}-chain` projects, one sandbox each, held until the destructive teardown.
+ * 4. `{browser}-runs-ready`.
+ * 5. `{browser}-review`, `chromium-sandbox-maintenance-shared-pool` and `chromium-sandbox-serial`,
+ *    which runs the pool actions and trainee allocation files one after another, each removing
+ *    its sandboxes before the next starts (peak 3, beside the chains' 3). Its runs-ready dependency
+ *    is `chromium-runs-ready`, which places it in this phase beside the review projects; it uses
+ *    no chain sandbox.
+ * 6. The `{browser}-destructive` teardowns, which start once every dependent of
+ *    `{browser}-runs-ready` has ended, and each `{browser}-logout`, which also waits for the
+ *    last sandbox definition step.
+ * The sandbox definition projects run one after another across all browsers and allocate nothing.
  */
 export default defineConfig<SuiteOptions>({
     outputDir: `${OUTPUT_ROOT}/test-output`,
@@ -164,13 +186,16 @@ export default defineConfig<SuiteOptions>({
             dependencies: ['auth'],
             use: DEVICES.chromium,
         },
-        ...BROWSER_KEYS.flatMap(browserProjects),
         {
-            name: 'chromium-pool-actions',
-            testDir: './src/pool-actions',
-            dependencies: ['shared', 'chromium-trainee-allocation'],
+            name: 'chromium-sandbox-maintenance',
+            testDir: './src/sandbox-maintenance',
+            dependencies: ['shared', 'cloud-usage-audit'],
+            grepInvert: SHARED_POOL_READ_TEST,
+            fullyParallel: false,
+            workers: 1,
             use: { ...DEVICES.chromium, browserKey: 'chromium' },
         },
+        ...BROWSER_KEYS.flatMap(browserProjects),
         {
             name: 'cloud-usage-audit',
             testDir: './src/setup',
@@ -186,28 +211,21 @@ export default defineConfig<SuiteOptions>({
             use: DEVICES.chromium,
         },
         {
-            name: 'chromium-sandbox-maintenance',
-            testDir: './src/sandbox-maintenance',
-            dependencies: ['shared', 'cloud-usage-audit'],
-            grepInvert: SHARED_POOL_READ_TEST,
-            fullyParallel: false,
-            workers: 1,
-            use: { ...DEVICES.chromium, browserKey: 'chromium' },
-        },
-        {
             name: 'chromium-sandbox-maintenance-shared-pool',
             testDir: './src/sandbox-maintenance',
             grep: SHARED_POOL_READ_TEST,
-            dependencies: ['shared', ...allOf('chain')],
+            dependencies: ['shared', ...allOf('runs-ready')],
             fullyParallel: false,
             workers: 1,
             use: { ...DEVICES.chromium, browserKey: 'chromium' },
         },
         {
-            name: 'chromium-trainee-allocation',
-            testDir: './src/trainee-allocation',
-            dependencies: ['shared', 'cloud-usage-audit', 'chromium-sandbox-maintenance'],
+            name: 'chromium-sandbox-serial',
+            testDir: './src',
+            testMatch: SERIAL_SANDBOX_SPECS,
+            dependencies: ['shared', 'cloud-usage-audit', 'chromium-runs-ready'],
             fullyParallel: false,
+            workers: 1,
             use: { ...DEVICES.chromium, browserKey: 'chromium' },
         },
     ],

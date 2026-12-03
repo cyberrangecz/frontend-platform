@@ -55,7 +55,7 @@
         >help
       </mat-icon>
     </div>
-    <crczp-markdown-editor label="Cloud content" formControlName="cloudContent" />
+    <crczp-markdown-editor label="Cloud content" formControlName="cloudContent" viewportSized />
     @if (cloudContent.hasError('whitespace')) {
       <mat-error>Cloud Content cannot be empty</mat-error>
     }
@@ -90,7 +90,7 @@
         </p>
       </div>
     </div>
-    <crczp-markdown-editor label="Local content" formControlName="localContent" />
+    <crczp-markdown-editor label="Local content" formControlName="localContent" viewportSized />
     @if (localContent.hasError('whitespace')) {
       <mat-error>Local Content cannot be empty</mat-error>
     }

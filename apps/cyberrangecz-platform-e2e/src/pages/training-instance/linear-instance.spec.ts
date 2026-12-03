@@ -275,9 +275,16 @@ test.describe('linear-instance', () => {
             await expect.soft(table.rowAction(row, 'vpn_key'), 'SSH configs action').toBeEnabled();
         });
 
+        await test.step('places the score export action directly after the get data action', async () => {
+            const icons = await row.locator('sentinel-table-actions button mat-icon').allInnerTexts();
+            const getData = icons.map((icon) => icon.trim()).indexOf('cloud_download');
+            expect.soft(getData, 'get data action shown').toBeGreaterThanOrEqual(0);
+            expect.soft(icons[getData + 1]?.trim(), 'action after get data').toBe('format_list_numbered');
+        });
+
         await test.step('disables analysis and score export for an instance that has not started', async () => {
             await expect.soft(table.rowAction(row, 'assessment'), 'analysis action').toBeDisabled();
-            await expect.soft(table.rowAction(row, 'file_download'), 'score export action').toBeDisabled();
+            await expect.soft(table.rowAction(row, 'format_list_numbered'), 'score export action').toBeDisabled();
         });
 
         await test.step('downloads the instance data through the get data action', async () => {

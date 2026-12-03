@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { from } from 'rxjs';
+import { finalize, from } from 'rxjs';
 import {
     asInstanceId,
     InstanceId,
@@ -9,6 +9,7 @@ import {
     SegmentedToggleComponent,
     SegmentedToggleOption,
 } from '@crczp/components';
+import { StaleRunReconciler } from '@crczp/event-query-engine';
 import { TrainingInstance } from '@crczp/training-model';
 import { AggregatedViewComponent } from './views/aggregated-view.component';
 import { IndividualViewComponent } from './views/individual-view.component';
@@ -75,20 +76,28 @@ function buildFragment(view: DashboardView, runId: number | null): string {
 export class AnalysisDashboardComponent {
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
+    private readonly staleRunReconciler = inject(StaleRunReconciler);
 
     readonly instanceId = input.required<InstanceId, InstanceId | string | number>({
         transform: (value) => asInstanceId(Number(value)),
     });
     readonly instanceName = input<string>('');
 
-    private readonly routeData = toSignal(this.route.data, { requireSync: true });
+    private readonly routeData = toSignal(this.route.data, {
+        requireSync: true,
+    });
 
     /** Instance title: the explicit input when given, else the title of the instance the route resolved. */
     protected readonly displayedInstanceName = computed<string>(
-        () => this.instanceName() || (this.routeData()[TrainingInstance.name] as TrainingInstance | undefined)?.title || '',
+        () =>
+            this.instanceName() ||
+            (this.routeData()[TrainingInstance.name] as TrainingInstance | undefined)?.title ||
+            '',
     );
 
-    private readonly fragment = toSignal(this.route.fragment, { requireSync: true });
+    private readonly fragment = toSignal(this.route.fragment, {
+        requireSync: true,
+    });
 
     /** View and trainee selection decoded from the URL fragment. */
     private readonly location = computed<DashboardLocation>(() => parseFragment(this.fragment()));
@@ -106,6 +115,25 @@ export class AnalysisDashboardComponent {
         { value: 'assessment', label: 'Assessment', icon: 'assignment' },
     ] satisfies readonly SegmentedToggleOption[];
 
+    private readonly reconciledState = signal(false);
+
+    /** True once the stale-run reconciliation of the current instance has finished, so views read a settled cache. */
+    protected readonly reconciled = this.reconciledState.asReadonly();
+
+    constructor() {
+        effect((onCleanup) => {
+            const instanceId = this.instanceId();
+            untracked(() => {
+                this.reconciledState.set(false);
+                const subscription = this.staleRunReconciler
+                    .reconcile(instanceId)
+                    .pipe(finalize(() => this.reconciledState.set(true)))
+                    .subscribe();
+                onCleanup(() => subscription.unsubscribe());
+            });
+        });
+    }
+
     protected onViewChanged(view: string): void {
         this.navigateToFragment(buildFragment(view as DashboardView, this.selectedRunId()));
     }
@@ -120,6 +148,12 @@ export class AnalysisDashboardComponent {
      * @param fragment Fragment value to write to the active route.
      */
     private navigateToFragment(fragment: string): void {
-        from(this.router.navigate([], { relativeTo: this.route, fragment, replaceUrl: true })).subscribe();
+        from(
+            this.router.navigate([], {
+                relativeTo: this.route,
+                fragment,
+                replaceUrl: true,
+            }),
+        ).subscribe();
     }
 }

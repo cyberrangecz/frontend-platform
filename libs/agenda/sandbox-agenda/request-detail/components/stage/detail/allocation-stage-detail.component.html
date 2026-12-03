@@ -1,5 +1,5 @@
 @let outputs = outputsState();
-@if (outputs.status === 'loading' || (outputs.status === 'fetched' && outputs.content)) {
+@if (showsLog()) {
     <crczp-log-view
         [downloadFileName]="logFileName()"
         [height]="height()"
@@ -10,6 +10,12 @@
         [value]="outputs.status === 'fetched' ? outputs.content : undefined"
         class="allocation-stage-detail-log"
     />
-} @else if (outputs.status === 'fetched' && isStageSettled()) {
-    <div class="allocation-stage-detail-empty">Stage has no outputs</div>
+} @else if (emptyStateCopy(); as copy) {
+    <div class="allocation-stage-detail-empty" role="status">
+        <p class="empty-heading">
+            <mat-icon class="material-icons-outlined empty-icon">remove_circle</mat-icon>
+            {{ copy.heading }}
+        </p>
+        <p class="empty-description">{{ copy.description }}</p>
+    </div>
 }

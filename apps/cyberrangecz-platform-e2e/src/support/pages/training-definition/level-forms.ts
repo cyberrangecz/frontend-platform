@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { control, expandPanel, menuControl } from '../../ui';
 
 /** Matches a form-field label whole, tolerating the trailing required marker. */
@@ -9,6 +9,14 @@ export function labelPattern(label: string): RegExp {
 /** The editable text of the nth markdown editor, shown in its raw mode inside a scope. */
 function markdownTextarea(scope: Locator, index: number): Locator {
     return scope.locator('crczp-markdown-editor').nth(index).locator('.cm-content');
+}
+
+/** Fills a markdown editor and retries until it shows the text, since a fill into an editor that is still settling can be dropped. */
+export async function fillMarkdown(editor: Locator, text: string): Promise<void> {
+    await expect(async () => {
+        await editor.fill(text);
+        await expect(editor).toHaveText(text, { timeout: 1000 });
+    }).toPass();
 }
 
 /** Level types the level overview can add. */
@@ -44,6 +52,11 @@ export class LevelsSection {
 
     step(index: number): Locator {
         return this.steps.nth(index);
+    }
+
+    /** The Title field of the level form currently shown. */
+    get openLevelTitle(): Locator {
+        return this.root.getByRole('textbox', { name: 'Title' }).first();
     }
 
     /** The step carrying the icon of a level kind. */

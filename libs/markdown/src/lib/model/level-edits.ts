@@ -39,10 +39,15 @@ export function removeReference(markdown: string, block: MarkdownBlock, referenc
 
 /**
  * Points one attachment reference at a stored file under a label, keeping it an image or a link.
- * The saved display width stays only when the new file is of a kind that displays at a saved width.
+ * The saved display width stays only when the caller says the new file keeps it.
  */
 export function relinkReference(markdown: string, block: MarkdownBlock, reference: MediaReference, hash: string, label: string, keepsWidth: boolean): MarkdownEdit {
     return rewriteReference(markdown, block, reference, { hash, label, ...(keepsWidth ? {} : { maxWidth: undefined }) });
+}
+
+/** The label a relinked reference carries: the new file's name when the label is still the previous file's name, else the label as given. */
+export function labelAfterRelink(previousFileName: string | undefined, nextFileName: string, label: string): string {
+    return previousFileName !== undefined && label === previousFileName ? nextFileName : label;
 }
 
 /** Gives one attachment reference another label, keeping its file and saved display width. */

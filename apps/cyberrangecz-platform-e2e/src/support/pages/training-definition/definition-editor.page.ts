@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { control, expansionPanel, fieldErrors, UserAssign, waitForPageReady, waitWhileLoading } from '../../ui';
 import {
     AccessLevelForm,
@@ -146,8 +146,11 @@ export class DefinitionEditorPage {
         return this.page.getByText('Designers are not saved');
     }
 
-    /** Opens the level at a stepper position and waits until its form renders. */
-    async openLevel(index: number): Promise<void> {
+    /** Opens the level at a stepper position and, when its title is given, waits until the form shows that title. */
+    async openLevel(index: number, expectedTitle?: string): Promise<void> {
         await this.levels.step(index).click();
+        if (expectedTitle !== undefined) {
+            await expect(this.levels.openLevelTitle).toHaveValue(expectedTitle);
+        }
     }
 }

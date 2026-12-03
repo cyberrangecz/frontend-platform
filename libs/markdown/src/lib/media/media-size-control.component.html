@@ -1,5 +1,5 @@
 <ng-content />
-@if (width() !== null && limits()) {
+@if (width() !== null && hasRange()) {
     <div class="size-readout" [class.size-readout--editing]="editing()" [style.--size-readout-characters]="characters()">
         @if (editing()) {
             <label class="size-readout-content">

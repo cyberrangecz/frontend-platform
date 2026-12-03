@@ -17,7 +17,6 @@ import {
 } from '@sentinel/components/dialogs';
 import { MatDialog } from '@angular/material/dialog';
 import {
-    ErrorHandlerService,
     NotificationService,
     PollingService,
     PortalConfig,
@@ -25,6 +24,7 @@ import {
 import {
     createPaginatedResource,
     OffsetPaginatedResource,
+    withErrorTitle,
 } from '@crczp/api-common';
 import { emitPoolCleanupResult } from '@crczp/sandbox-agenda/internal';
 import { AbstractSandbox } from '../../../model/abstract-sandbox';
@@ -41,7 +41,6 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
     private resourcePollingService = inject(PollingService);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPoolId: number;
     private poolPollingPeriod: number;
@@ -71,11 +70,11 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
         this.hasErrorSubject$.next(false);
         return this.resourcePollingService
             .startPolling(
-                this.fetchUnits(poolId, pagination),
+                this.fetchUnits(poolId, pagination, true),
                 this.poolPollingPeriod,
                 this.retryAttempts,
             )
-            .pipe(tap({ error: (err) => this.onGetAllError(err) }));
+            .pipe(tap({ error: () => this.onGetAllError() }));
     }
 
     /**
@@ -89,7 +88,7 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
     ): Observable<OffsetPaginatedResource<SandboxAllocationUnit>> {
         return this.lastPagination
             ? this.fetchUnits(poolId, this.lastPagination).pipe(
-                  tap({ error: (err) => this.onGetAllError(err) }),
+                  tap({ error: () => this.onGetAllError() }),
               )
             : EMPTY;
     }
@@ -97,15 +96,21 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
     private fetchUnits(
         poolId: number,
         pagination: OffsetPaginationEvent<SandboxAllocationUnitSort>,
+        background = false,
     ): Observable<OffsetPaginatedResource<SandboxAllocationUnit>> {
         return this.poolApi
-            .getPoolsSandboxAllocationUnits(poolId, pagination)
+            .getPoolsSandboxAllocationUnits(poolId, pagination, background)
             .pipe(
                 combineLatestWith(
-                    this.poolApi.getPoolsSandboxes(poolId, {
-                        ...pagination,
-                        sort: 'allocation_unit_id',
-                    }),
+                    this.poolApi.getPoolsSandboxes(
+                        poolId,
+                        {
+                            ...pagination,
+                            sort: 'allocation_unit_id',
+                        },
+                        undefined,
+                        background,
+                    ),
                 ),
                 map(([units, sandboxes]) => {
                     units.elements.map((unit) => {
@@ -120,6 +125,7 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
                     this.unitsSubject$.next(paginatedRequests);
                     this.initialFetchCompletedSubject$.next(true);
                 }),
+                withErrorTitle('Fetching allocation units'),
             );
     }
 
@@ -129,16 +135,12 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
      */
     update(unit: SandboxAllocationUnit): Observable<SandboxAllocationUnit> {
         return this.sauApi.update(unit).pipe(
+            withErrorTitle(`Updating sandbox ${unit.id}`),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Sandbox ${unit.id} updated`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Updating sandbox ${unit.id}`,
                     ),
             ),
         );
@@ -222,7 +224,13 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
         }).pipe(
             switchMap((result) =>
                 result === SentinelDialogResultEnum.CONFIRMED
-                    ? this.poolApi.cancelAllocations(poolId)
+                    ? this.poolApi
+                          .cancelAllocations(poolId)
+                          .pipe(
+                              withErrorTitle(
+                                  `Cancelling allocations of pool ${poolId}`,
+                              ),
+                          )
                     : EMPTY,
             ),
             tap({
@@ -230,11 +238,6 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
                     const summary = summarizeAllocationCancellation(units);
                     this.notificationService.emit(summary.type, summary.title);
                 },
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Cancelling allocations of pool ${poolId}`,
-                    ),
             }),
         );
     }
@@ -268,8 +271,7 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
         return dialogRef.afterClosed();
     }
 
-    private onGetAllError(err: HttpErrorResponse) {
-        this.errorHandler.emitAPIError(err, 'Fetching allocation units');
+    private onGetAllError() {
         this.hasErrorSubject$.next(true);
         this.initialFetchCompletedSubject$.next(true);
     }
@@ -306,17 +308,13 @@ export class SandboxAllocationUnitsConcreteService extends SandboxAllocationUnit
         poolId: number,
     ): any {
         return request.pipe(
+            withErrorTitle(`Creating cleanup request for pool ${poolId}`),
             tap({
                 next: (skippedUnitIds) =>
                     emitPoolCleanupResult(
                         this.notificationService,
                         `Cleanup request for pool ${poolId}`,
                         skippedUnitIds,
-                    ),
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Creating cleanup request for pool ${poolId}`,
                     ),
             }),
             switchMap(() => this.refresh(poolId)),

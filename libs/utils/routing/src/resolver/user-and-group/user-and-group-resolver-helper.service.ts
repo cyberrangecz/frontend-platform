@@ -7,6 +7,7 @@ import { Observable, of } from 'rxjs';
 import { Group, User } from '@crczp/user-and-group-model';
 import { catchError, take } from 'rxjs/operators';
 import { CommonResolverHelperService } from '../common-resolver-helper-service';
+import { withErrorTitle } from '@crczp/api-common';
 
 @Injectable({
     providedIn: 'root',
@@ -30,11 +31,9 @@ export class UserAndGroupResolverHelperService extends CommonResolverHelperServi
             return of(null);
         }
         return this.groupApi.get(Number(id)).pipe(
+            withErrorTitle('Resolving group from path'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving group from path');
-                return of(null);
-            })
+            catchError(() => of(null))
         );
     }
 
@@ -44,11 +43,9 @@ export class UserAndGroupResolverHelperService extends CommonResolverHelperServi
             return of(null);
         }
         return this.userApi.get(Number(userId)).pipe(
+            withErrorTitle('Resolving user from path'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving user from path');
-                return of(null);
-            })
+            catchError(() => of(null))
         );
     }
 

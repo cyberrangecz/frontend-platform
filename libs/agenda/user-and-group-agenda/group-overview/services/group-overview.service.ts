@@ -12,9 +12,9 @@ import { Group } from '@crczp/user-and-group-model';
 import { EMPTY, Observable, of } from 'rxjs';
 import { map, switchMap, tap } from 'rxjs/operators';
 import { GroupFilter, SelectablePaginatedService } from '@crczp/user-and-group-agenda/internal';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -27,7 +27,6 @@ export class GroupOverviewService extends SelectablePaginatedService<Group> {
     private alertService = inject(NotificationService);
     private dialog = inject(MatDialog);
     private router = inject(Router);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPagination: OffsetPaginationEvent<GroupSort>;
     private lastFilter: string;
@@ -55,12 +54,12 @@ export class GroupOverviewService extends SelectablePaginatedService<Group> {
         this.hasErrorSubject$.next(false);
         return this.loadingTracker.trackRequest(() =>
             this.api.getAll(pagination, filters).pipe(
+                withErrorTitle('Fetching groups'),
                 tap(
                     (groups) => {
                         this.resourceSubject$.next(groups);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(err, 'Fetching groups');
+                    () => {
                         this.hasErrorSubject$.next(true);
                     },
                 ),
@@ -129,6 +128,7 @@ export class GroupOverviewService extends SelectablePaginatedService<Group> {
     ): Observable<OffsetPaginatedResource<Group>> {
         const ids = groups.map((group) => group.id);
         return this.api.deleteMultiple(ids).pipe(
+            withErrorTitle('Deleting groups'),
             tap(
                 () => {
                     this.clearSelection();
@@ -139,8 +139,7 @@ export class GroupOverviewService extends SelectablePaginatedService<Group> {
                             : 'Group was deleted',
                     );
                 },
-                (err) => {
-                    this.errorHandler.emitAPIError(err, 'Deleting groups');
+                () => {
                     this.hasErrorSubject$.next(true);
                 },
             ),

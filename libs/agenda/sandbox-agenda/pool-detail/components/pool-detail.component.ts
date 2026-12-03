@@ -191,7 +191,6 @@ export class PoolDetailComponent implements OnInit, AfterViewInit {
     updateInstanceComment(row: SandboxAllocationUnit, comment: string) {
         const previousComment = row.comment;
         row.comment = comment;
-        row.id = row['unitId'];
         this.sandboxInstanceService
             .updateComment(row)
             .pipe(takeUntilDestroyed(this.destroyRef))

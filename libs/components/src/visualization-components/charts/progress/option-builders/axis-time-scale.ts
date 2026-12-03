@@ -147,8 +147,7 @@ export class DurationTimeScale extends AxisTimeScale {
         }
         this.anchorMsByRow = anchorMsByRow;
 
-        // Live current-time instant within the padded axis window.
-        const liveNowMs = axis.endMs - AXIS_PADDING_MS;
+        const liveNowMs = axis.liveNowMs;
         let maxElapsed = 0;
         for (const bar of bars) {
             const endMs = bar.isRunning ? liveNowMs : bar.effectiveEnd;

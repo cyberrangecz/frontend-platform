@@ -9,23 +9,25 @@
     </div>
 
     <div class="dashboard-content">
-        @switch (view()) {
-            @case ('aggregated') {
-                <crczp-aggregated-view [instanceId]="instanceId()" />
-            }
-            @case ('individual') {
-                <crczp-individual-view
-                    [instanceId]="instanceId()"
-                    [selectedRunId]="selectedRunId()"
-                    (selectedRunIdChange)="onRunSelected($event)"
-                />
-            }
-            @case ('assessment') {
-                <crczp-assessment-view
-                    [instanceId]="instanceId()"
-                    [selectedTraineeRunId]="selectedRunId()"
-                    (selectedTraineeRunIdChange)="onRunSelected($event)"
-                />
+        @if (reconciled()) {
+            @switch (view()) {
+                @case ('aggregated') {
+                    <crczp-aggregated-view [instanceId]="instanceId()" />
+                }
+                @case ('individual') {
+                    <crczp-individual-view
+                        [instanceId]="instanceId()"
+                        [selectedRunId]="selectedRunId()"
+                        (selectedRunIdChange)="onRunSelected($event)"
+                    />
+                }
+                @case ('assessment') {
+                    <crczp-assessment-view
+                        [instanceId]="instanceId()"
+                        [selectedTraineeRunId]="selectedRunId()"
+                        (selectedTraineeRunIdChange)="onRunSelected($event)"
+                    />
+                }
             }
         }
     </div>

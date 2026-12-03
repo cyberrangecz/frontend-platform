@@ -2,6 +2,7 @@
 
 :host {
     display: contents;
+    letter-spacing: normal;
 }
 
 :host(:first-child) > :first-child {

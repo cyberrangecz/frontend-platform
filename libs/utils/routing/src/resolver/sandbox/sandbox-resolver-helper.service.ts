@@ -18,6 +18,7 @@ import {
     SandboxDefinition,
 } from '@crczp/sandbox-model';
 import { CommonResolverHelperService } from '../common-resolver-helper-service';
+import { withErrorTitle } from '@crczp/api-common';
 
 @Injectable({
     providedIn: 'root',
@@ -55,11 +56,9 @@ export class SandboxResolverHelperService extends CommonResolverHelperService {
             return of(null);
         }
         return this.poolApi.getPool(+poolId).pipe(
+            withErrorTitle('Resolving sandbox'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving sandbox');
-                return of(null);
-            }),
+            catchError(() => of(null)),
         );
     }
 
@@ -73,11 +72,9 @@ export class SandboxResolverHelperService extends CommonResolverHelperService {
         }
 
         return this.definitionApi.get(+definitionId).pipe(
+            withErrorTitle('Resolving sandbox definition'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving sandbox definition');
-                return of(null);
-            }),
+            catchError(() => of(null)),
         );
     }
 
@@ -91,11 +88,9 @@ export class SandboxResolverHelperService extends CommonResolverHelperService {
             return of(null);
         }
         return this.allocationApi.get(+sandboxRequestId).pipe(
+            withErrorTitle('Resolving sandbox request'),
             take(1),
-            catchError((err) => {
-                this.emitApiError(err, 'Resolving sandbox request');
-                return of(null);
-            }),
+            catchError(() => of(null)),
         );
     }
 

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TrainingAttachmentApi } from '@crczp/training-api';
 import { AttachmentSummary, AttachmentUploadEvent } from '@crczp/training-model';
-import { firstValueFrom, NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { defer, finalize, firstValueFrom, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { DefinitionLevelTexts, DefinitionTrainingMaterials } from '../internal/attachments/definition-training-materials';
 
@@ -138,6 +138,107 @@ describe('DefinitionTrainingMaterials uploads on pick', () => {
         expect(link).not.toHaveBeenCalled();
         expect(materials.transfersSettled()).toBe(true);
         expect(materials.pendingUploads().map((upload) => upload.hash)).toEqual([hash]);
+    });
+});
+
+describe('DefinitionTrainingMaterials upload queue', () => {
+    const FILE_COUNT = 5;
+
+    interface QueueHarness {
+        materials: DefinitionTrainingMaterials;
+        started: string[];
+        uploads: Map<string, Subject<AttachmentUploadEvent>>;
+        inFlight: () => number;
+    }
+
+    function queueHarness(): QueueHarness {
+        const started: string[] = [];
+        const uploads = new Map<string, Subject<AttachmentUploadEvent>>();
+        let active = 0;
+        const api = {
+            link: vi.fn(() => of(undefined)),
+            upload: vi.fn((_id: number, { file }: { file: File }) =>
+                defer(() => {
+                    started.push(file.name);
+                    active++;
+                    const events = new Subject<AttachmentUploadEvent>();
+                    uploads.set(file.name, events);
+                    return events.pipe(finalize(() => active--));
+                }),
+            ),
+        } as unknown as TrainingAttachmentApi;
+        return { materials: new DefinitionTrainingMaterials(api, levelTexts(), () => DEFINITION_ID), started, uploads, inFlight: () => active };
+    }
+
+    async function pickAll(materials: DefinitionTrainingMaterials): Promise<string[]> {
+        const hashes: string[] = [];
+        for (let index = 0; index < FILE_COUNT; index++) {
+            hashes.push(await pick(materials, `file-${index}.txt`, `content ${index}`));
+        }
+        return hashes;
+    }
+
+    function finish(harnessState: QueueHarness, hash: string, name: string): void {
+        harnessState.uploads.get(name)?.next({ type: 'done', summary: summaryOf(hash, name, 9) });
+    }
+
+    it('starts uploads in pick order, three at a time', async () => {
+        const state = queueHarness();
+        await pickAll(state.materials);
+
+        expect(state.started).toEqual(['file-0.txt', 'file-1.txt', 'file-2.txt']);
+        expect(state.inFlight()).toBe(3);
+    });
+
+    it('starts the next file when one finishes and never exceeds three in flight', async () => {
+        const state = queueHarness();
+        const hashes = await pickAll(state.materials);
+
+        finish(state, hashes[1], 'file-1.txt');
+        expect(state.started).toEqual(['file-0.txt', 'file-1.txt', 'file-2.txt', 'file-3.txt']);
+        expect(state.inFlight()).toBe(3);
+
+        finish(state, hashes[0], 'file-0.txt');
+        expect(state.started.at(-1)).toBe('file-4.txt');
+        expect(state.inFlight()).toBe(3);
+    });
+
+    it('lets a failed upload free its slot without blocking the rest', async () => {
+        const state = queueHarness();
+        const hashes = await pickAll(state.materials);
+
+        state.uploads.get('file-0.txt')?.error(new HttpErrorResponse({ status: 500 }));
+
+        expect(state.materials.transfers().get(hashes[0])).toEqual({ status: 'failed', message: 'The upload failed.' });
+        expect(state.started).toContain('file-3.txt');
+        expect(state.inFlight()).toBe(3);
+    });
+
+    it('queues a retried file again and starts it when a slot is free', async () => {
+        const state = queueHarness();
+        const hashes = await pickAll(state.materials);
+        state.uploads.get('file-0.txt')?.error(new HttpErrorResponse({ status: 500 }));
+
+        state.materials.retry(hashes[0]);
+        expect(state.started.filter((name) => name === 'file-0.txt')).toHaveLength(1);
+        expect(state.materials.transfers().get(hashes[0])?.status).toBe('uploading');
+
+        finish(state, hashes[1], 'file-1.txt');
+        expect(state.started.at(-1)).toBe('file-4.txt');
+        finish(state, hashes[2], 'file-2.txt');
+        expect(state.started.filter((name) => name === 'file-0.txt')).toHaveLength(2);
+        expect(state.inFlight()).toBe(3);
+    });
+
+    it('skips a queued file removed before its turn', async () => {
+        const state = queueHarness();
+        const hashes = await pickAll(state.materials);
+
+        state.materials.remove(hashes[3]);
+        finish(state, hashes[0], 'file-0.txt');
+
+        expect(state.started).not.toContain('file-3.txt');
+        expect(state.started).toContain('file-4.txt');
     });
 });
 

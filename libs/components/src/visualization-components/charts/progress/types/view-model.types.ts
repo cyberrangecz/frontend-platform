@@ -24,6 +24,11 @@ import { HighlightVm } from './ui-state.types';
 export interface AxisVm {
     readonly startMs: number;
     readonly endMs: number;
+    /**
+     * Current time that running bars are measured to when the axis is not
+     * wall-clock based: the later of the last event and the axis clock.
+     */
+    readonly liveNowMs: number;
     readonly mountNowMs: number;
     readonly spansMidnight: boolean;
 }

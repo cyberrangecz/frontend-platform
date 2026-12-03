@@ -21,7 +21,7 @@ import { Routing } from '@crczp/routing-commons';
 import { FileUploadDialog } from '@crczp/components';
 import { TrainingDefinitionImportPreview } from '../../import-preview/training-definition-import-preview';
 import { LinearTrainingDefinitionApi, TrainingDefinitionSort } from '@crczp/training-api';
-import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource, QueryParam } from '@crczp/api-common';
+import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource, QueryParam, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -146,15 +146,9 @@ export class TrainingDefinitionService extends CrczpOffsetElementsPaginatedServi
      * @param trainingDefinition training definition to be downloaded
      */
     download(trainingDefinition: TrainingDefinition): Observable<any> {
-        return this.api.download(trainingDefinition.id).pipe(
-            tap({
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Downloading training definition',
-                    ),
-            }),
-        );
+        return this.api
+            .download(trainingDefinition.id)
+            .pipe(withErrorTitle('Downloading training definition'));
     }
 
     /**
@@ -239,16 +233,13 @@ export class TrainingDefinitionService extends CrczpOffsetElementsPaginatedServi
         filters: QueryParam[],
     ): Observable<OffsetPaginatedResource<TrainingDefinition>> {
         return this.api.getAll(pagination, filters).pipe(
+            withErrorTitle('Fetching training definitions'),
             tap(
                 (paginatedTrainings) => {
                     this.resourceSubject$.next(paginatedTrainings);
                 },
-                (err) => {
+                () => {
                     this.hasErrorSubject$.next(true);
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Fetching training definitions',
-                    );
                 },
             ),
         );
@@ -275,16 +266,12 @@ export class TrainingDefinitionService extends CrczpOffsetElementsPaginatedServi
         trainingDefinition: TrainingDefinition,
     ): Observable<OffsetPaginatedResource<TrainingDefinition>> {
         return this.api.delete(trainingDefinition.id).pipe(
+            withErrorTitle('Deleting training definition'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Training definition was deleted',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting training definition',
                     ),
             ),
             switchMap(() => this.getAll(this.lastPagination, this.lastFilters)),
@@ -311,16 +298,12 @@ export class TrainingDefinitionService extends CrczpOffsetElementsPaginatedServi
         title: string,
     ): Observable<OffsetPaginatedResource<TrainingDefinition>> {
         return this.api.clone(trainingDefinition.id, title).pipe(
+            withErrorTitle('Cloning training definition'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Training definition was cloned',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Cloning training definition',
                     ),
             ),
             switchMap(() => this.getAll(this.lastPagination, this.lastFilters)),
@@ -350,13 +333,9 @@ export class TrainingDefinitionService extends CrczpOffsetElementsPaginatedServi
         newState: TrainingDefinitionStateEnum,
     ): Observable<any> {
         return this.api.changeState(trainingDefinition.id, newState).pipe(
+            withErrorTitle('Changing training definition state'),
             tap(
                 () => this.onChangedState(trainingDefinition.id, newState),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Changing training definition state',
-                    ),
             ),
         );
     }

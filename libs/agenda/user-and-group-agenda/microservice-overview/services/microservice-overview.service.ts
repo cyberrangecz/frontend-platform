@@ -9,15 +9,14 @@ import { Router } from '@angular/router';
 import { Microservice } from '@crczp/user-and-group-model';
 import { Observable, of } from 'rxjs';
 import { tap } from 'rxjs/operators';
-import { ErrorHandlerService, LoadingTracker, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 @Injectable()
 export class MicroserviceOverviewService extends SelectablePaginatedService<Microservice> {
     private api = inject(MicroserviceApi);
     private router = inject(Router);
-    private errorHandler = inject(ErrorHandlerService);
     private readonly loadingTracker = new LoadingTracker();
 
     override isLoading$ = this.loadingTracker.isLoading$;
@@ -40,15 +39,12 @@ export class MicroserviceOverviewService extends SelectablePaginatedService<Micr
         this.hasErrorSubject$.next(false);
         return this.loadingTracker.trackRequest(() =>
             this.api.getAll(pagination, filters).pipe(
+                withErrorTitle('Fetching microservices'),
                 tap(
                     (microservices) => {
                         this.resourceSubject$.next(microservices);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching microservices',
-                        );
+                    () => {
                         this.hasErrorSubject$.next(true);
                     },
                 ),

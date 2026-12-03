@@ -26,16 +26,53 @@ function undoButton(page: Page): Locator {
     return page.getByRole('button', { name: 'Undo', exact: true });
 }
 
+/** Clicks Undo as soon as it is visible; the snackbar closes itself after a few seconds, so the click does not wait for its opening animation to settle. */
+async function clickUndo(page: Page): Promise<void> {
+    const button = undoButton(page);
+    await expect(button).toBeVisible();
+    await button.click({ force: true });
+}
+
 function chipLine(frame: MarkdownEditorFrame, file: AttachmentFixture): Locator {
     return frame.rawContent.locator('.cm-line').filter({
         has: frame.page.locator('crczp-attachment-chip', { hasText: file.fileName }),
     });
 }
 
+const EDITOR_QUIET_MILLISECONDS = 100;
+
+/** Resolves once the Raw editor content has had no DOM mutation (child list, subtree, character data or attributes) for the quiet period. */
+async function waitForEditorToSettle(frame: MarkdownEditorFrame): Promise<void> {
+    await frame.rawContent.evaluate(
+        (element, quietMilliseconds) =>
+            new Promise<void>((resolve) => {
+                let timer: ReturnType<typeof setTimeout>;
+                const observer = new MutationObserver(arm);
+                function arm(): void {
+                    clearTimeout(timer);
+                    timer = setTimeout(() => {
+                        observer.disconnect();
+                        resolve();
+                    }, quietMilliseconds);
+                }
+                observer.observe(element, {
+                    childList: true,
+                    subtree: true,
+                    characterData: true,
+                    attributes: true,
+                });
+                arm();
+            }),
+        EDITOR_QUIET_MILLISECONDS,
+    );
+}
+
 /** Puts the caret right after the chip of a file and removes the chip with Backspace. */
 async function removeRawChip(frame: MarkdownEditorFrame, file: AttachmentFixture): Promise<void> {
     await chipLine(frame, file).click();
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.press('End');
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.press('Backspace');
 }
 
@@ -52,6 +89,7 @@ async function typeAtEndOfRaw(frame: MarkdownEditorFrame, typed: string): Promis
     await frame.rawContent.focus();
     await expect(frame.rawContent).toBeFocused();
     await frame.page.keyboard.press('Control+End');
+    await waitForEditorToSettle(frame);
     await frame.page.keyboard.type(typed);
 }
 
@@ -140,6 +178,7 @@ test.describe('linear-definition.attachments edits', () => {
 
             await frame.rawContent.focus();
             await page.keyboard.press('Control+Home');
+            await waitForEditorToSettle(frame);
             await page.keyboard.type('Note ');
             await expect(frame.rawContent).toContainText('Note # Title');
             releaseUpload();
@@ -184,7 +223,7 @@ test.describe('linear-definition.attachments edits', () => {
             await removeRawChip(frame, other);
             await expect(frame.rawChips).toHaveCount(1);
             await expect(frame.rawChips.filter({ hasText: image.fileName })).toHaveCount(1);
-            await undoButton(page).click();
+            await clickUndo(page);
             await expect(frame.rawChips).toHaveCount(2);
             await expect(frame.rawChips.filter({ hasText: other.fileName })).toHaveCount(1);
             await expect(frame.rawContent).toContainText('Closing text');
@@ -210,6 +249,7 @@ test.describe('linear-definition.attachments edits', () => {
             await removeRawChip(frame, other);
             await expect(frame.rawChips).toHaveCount(0);
             await expect(undoButton(page)).toBeVisible();
+            await waitForEditorToSettle(frame);
             await page.keyboard.type('X');
 
             await expect(undoButton(page)).toBeHidden();
@@ -279,7 +319,7 @@ test.describe('linear-definition.attachments edits', () => {
 
             await removePreviewCard(frame, 1);
             await expect(frame.cards).toHaveCount(2);
-            await undoButton(page).click();
+            await clickUndo(page);
             await expect(frame.cards).toHaveCount(3);
 
             await frame.rawTab.click();

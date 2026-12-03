@@ -24,7 +24,11 @@ import { Observable, of } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { VirtualImagesTable } from '../models/virtual-images-table';
 import { VMImagesService } from '../services/v-m-images.service';
-import { TableEmptyStateDirective, TablePanelComponent } from '@crczp/components';
+import {
+    TableEmptyStateDirective,
+    TableExpandOnRowClickDirective,
+    TablePanelComponent,
+} from '@crczp/components';
 
 @Component({
     selector: 'crczp-images-page',
@@ -37,6 +41,7 @@ import { TableEmptyStateDirective, TablePanelComponent } from '@crczp/components
         TablePanelComponent,
         AsyncPipe,
         TableEmptyStateDirective,
+        TableExpandOnRowClickDirective,
     ],
     providers: [
         {

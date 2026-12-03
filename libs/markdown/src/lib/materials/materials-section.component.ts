@@ -1,5 +1,5 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
-import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
+import { CdkConnectedOverlay, ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
@@ -38,6 +38,8 @@ export class MaterialsSectionComponent {
 
     private readonly field = viewChild.required<ElementRef<HTMLButtonElement>>('field');
     private readonly focusTrap = viewChild(CdkTrapFocus);
+    private readonly overlay = viewChild(CdkConnectedOverlay);
+    private dragListeners: AbortController | null = null;
 
     protected readonly positions = PANEL_POSITIONS;
     protected readonly open = signal(false);
@@ -52,6 +54,7 @@ export class MaterialsSectionComponent {
     );
 
     constructor() {
+        this.destroyRef.onDestroy(() => this.dragListeners?.abort());
         this.fileDrop.filesDropped.subscribe(({ files }) => this.intake.take(files, true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe());
     }
 
@@ -69,9 +72,31 @@ export class MaterialsSectionComponent {
         this.open.set(true);
     }
 
-    /** Rolls the panel up once the drag has begun, since removing its source within dragstart cancels the drag. */
+    /**
+     * Hides the panel and lets the pointer pass through it once the drag has begun, keeping the drag
+     * source in the DOM; the panel rolls up when the drag ends.
+     */
     protected onMaterialDragStarted(): void {
-        setTimeout(() => this.collapse());
+        this.dragListeners?.abort();
+        this.dragListeners = new AbortController();
+        const { signal } = this.dragListeners;
+        const finish = (): void => this.finishMaterialDrag();
+        document.addEventListener('dragend', finish, { signal, once: true });
+        document.addEventListener('drop', () => setTimeout(finish), { signal, once: true });
+        setTimeout(() => this.setPanelTransparent(true));
+    }
+
+    private finishMaterialDrag(): void {
+        this.dragListeners?.abort();
+        this.dragListeners = null;
+        this.setPanelTransparent(false);
+        this.collapse();
+    }
+
+    private setPanelTransparent(transparent: boolean): void {
+        const pane = this.overlay()?.overlayRef?.overlayElement;
+        pane?.style.setProperty('opacity', transparent ? '0' : '');
+        pane?.style.setProperty('pointer-events', transparent ? 'none' : '');
     }
 
     protected onPanelAttached(): void {

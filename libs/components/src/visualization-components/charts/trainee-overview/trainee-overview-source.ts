@@ -15,6 +15,7 @@ import {
 } from '@crczp/event-query-engine';
 import {
     createQuerySource,
+    formatTraineeDisplayName,
     queryLatestRunScoreMaps,
     QuerySource,
     SCORE_BEARING_EVENT_TYPES,
@@ -120,6 +121,8 @@ export interface TraineeRawRow {
     readonly userId: number;
     /** Resolved display name, falling back to login then numeric id string. */
     readonly traineeName: string;
+    /** Name rendered on screen; abridged when the full name is very long. */
+    readonly traineeDisplayName: string;
     /** Resolved login. */
     readonly traineeLogin: string;
     /** Resolved email. */
@@ -350,7 +353,7 @@ function aggregateLevels(combined: TraineeOverviewAggregateRow): Map<number, rea
  */
 function extractRunRows(
     rows: readonly TraineeOverviewAggregateRow[],
-): readonly Omit<TraineeRawRow, 'traineeName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[] {
+): readonly Omit<TraineeRawRow, 'traineeName' | 'traineeDisplayName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[] {
     const combined = rows[0];
     if (!combined) return [];
 
@@ -377,7 +380,7 @@ function extractRunRows(
  * @param resolver  Entity resolver service for user lookups.
  */
 function resolveTraineeIdentities(
-    runRows: readonly Omit<TraineeRawRow, 'traineeName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[],
+    runRows: readonly Omit<TraineeRawRow, 'traineeName' | 'traineeDisplayName' | 'traineeLogin' | 'traineeEmail' | 'traineePicture'>[],
     resolver: EntityResolverService,
 ): Observable<TraineeRawRow[]> {
     if (runRows.length === 0) {
@@ -393,6 +396,7 @@ function resolveTraineeIdentities(
                 return {
                     ...row,
                     traineeName: user?.name ?? user?.login ?? String(row.userId),
+                    traineeDisplayName: formatTraineeDisplayName(user) ?? user?.login ?? String(row.userId),
                     traineeLogin: user?.login ?? '',
                     traineeEmail: user?.mail ?? '',
                     traineePicture: user?.picture ?? '',

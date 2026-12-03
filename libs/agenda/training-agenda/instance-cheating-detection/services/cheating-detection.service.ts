@@ -11,9 +11,9 @@ import { CheatingDetectionApi, CheatingDetectionSort } from '@crczp/training-api
 import { CheatingDetection } from '@crczp/training-model';
 import { EMPTY, from, Observable } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
-import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource } from '@crczp/api-common';
+import { CrczpOffsetElementsPaginatedService, OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API services.
@@ -25,7 +25,6 @@ export class CheatingDetectionService extends CrczpOffsetElementsPaginatedServic
     private dialog = inject(MatDialog);
     private router = inject(Router);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPagination: OffsetPaginationEvent<CheatingDetectionSort>;
     private readonly loadingTracker = new LoadingTracker();
@@ -122,16 +121,12 @@ export class CheatingDetectionService extends CrczpOffsetElementsPaginatedServic
         trainingInstanceId: number,
     ): Observable<any> {
         return this.api.rerun(cheatingDetectionId, trainingInstanceId).pipe(
+            withErrorTitle('Executing cheating detection rerun'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Cheating Detection was re-executed.',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Executing cheating detection rerun',
                     ),
             ),
         );
@@ -145,31 +140,21 @@ export class CheatingDetectionService extends CrczpOffsetElementsPaginatedServic
         cheatingDetection: CheatingDetection,
     ): Observable<any> {
         return this.api.createAndExecute(cheatingDetection).pipe(
+            withErrorTitle('Creating and executing cheating detection'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Cheating Detection was executed',
                     ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Creating and executing cheating detection',
-                    ),
             ),
         );
     }
 
     public download(cheatingDetectionId: number): Observable<any> {
-        return this.api.archive(cheatingDetectionId).pipe(
-            tap({
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Downloading cheating detection',
-                    ),
-            }),
-        );
+        return this.api
+            .archive(cheatingDetectionId)
+            .pipe(withErrorTitle('Downloading cheating detection'));
     }
 
     private displayDialogToDelete(
@@ -194,16 +179,12 @@ export class CheatingDetectionService extends CrczpOffsetElementsPaginatedServic
         trainingInstanceId: number,
     ): Observable<OffsetPaginatedResource<CheatingDetection>> {
         return this.api.delete(cheatingDetectionId, trainingInstanceId).pipe(
+            withErrorTitle('Deleting cheating detection'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Cheating Detection was deleted',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting cheating detection',
                     ),
             ),
             switchMap(() =>

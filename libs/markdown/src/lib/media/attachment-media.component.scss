@@ -16,14 +16,11 @@
     position: relative;
     width: fit-content;
     max-width: 100%;
+    margin-bottom: tokens.$resize-handle-overhang;
     border-radius: presentation.$card-radius;
 
     &--wide {
         width: auto;
-    }
-
-    &--resizable:not(.attachment-frame--inset) {
-        margin-bottom: calc(#{tokens.$resize-handle-size} + #{tokens.$resize-handle-gap});
     }
 
     &--resizable:not(.attachment-frame--inset)::after {
@@ -31,7 +28,7 @@
         position: absolute;
         inset-inline: 0;
         top: 100%;
-        height: calc(#{tokens.$resize-handle-size} + #{tokens.$resize-handle-gap});
+        height: tokens.$resize-handle-overhang;
     }
 
     :host(:focus-visible) & {
@@ -72,36 +69,16 @@
 .attachment-resize {
     position: absolute;
     z-index: 1;
-    right: tokens.$inset-edge;
-    bottom: tokens.$inset-edge;
-    transition: opacity tokens.$duration-base ease;
-
-    .attachment-frame--playback-bar > & {
-        bottom: tokens.$video-bar-clearance;
-    }
-
-    .attachment-frame:not(.attachment-frame--inset) > & {
-        top: calc(100% + #{tokens.$resize-handle-gap});
-        right: 0;
-        bottom: auto;
-    }
-
-    @media (hover: hover) {
-        opacity: 0;
-        pointer-events: none;
-    }
+    right: calc(-1 * #{tokens.$resize-handle-overhang});
+    bottom: calc(-1 * #{tokens.$resize-handle-overhang});
 }
 
-/// The toolbar and the resize control in view while the pointer is over the card, while keyboard
-/// focus is on or within it, while the picker is open and while a resize is in progress.
+/// The toolbar in view while the pointer is over the card, while keyboard focus is on or within
+/// it and while the picker is open.
 .attachment-frame:hover > .attachment-toolbar,
-.attachment-frame:hover > .attachment-resize,
 :host(:focus-visible) .attachment-frame > .attachment-toolbar,
-:host(:focus-visible) .attachment-frame > .attachment-resize,
 .attachment-frame:has(:focus-visible) > .attachment-toolbar,
-.attachment-frame:has(:focus-visible) > .attachment-resize,
-.attachment-frame--picking > .attachment-toolbar,
-.attachment-resize.size-control--resizing {
+.attachment-frame--picking > .attachment-toolbar {
     opacity: 1;
     transform: none;
     pointer-events: auto;
@@ -127,8 +104,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .attachment-toolbar,
-    .attachment-resize {
+    .attachment-toolbar {
         transition: none;
     }
 

@@ -11,12 +11,12 @@ import {
 } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { PoolChangedEvent } from '../model/pool-changed-event';
-import { ErrorHandlerService, NotificationService } from '@crczp/utils';
+import { NotificationService } from '@crczp/utils';
+import { withErrorTitle } from '@crczp/api-common';
 
 @Injectable()
 export class PoolEditService {
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private api = inject(PoolApi);
 
     private editModeSubject$: BehaviorSubject<boolean> = new BehaviorSubject(
@@ -54,14 +54,13 @@ export class PoolEditService {
                 this.requestsCountSubject$.value + 1,
             );
             return this.api.createPool(this.editedPool).pipe(
+                withErrorTitle('Creating pool'),
                 tap(
                     () =>
                         this.notificationService.emit(
                             'success',
                             'Pool was created',
                         ),
-                    (err) =>
-                        this.errorHandler.emitAPIError(err, 'Creating pool'),
                 ),
                 finalize(() =>
                     this.requestsCountSubject$.next(
@@ -90,6 +89,7 @@ export class PoolEditService {
                 this.requestsCountSubject$.value + 1,
             );
             return this.api.updatePool(this.editedPool).pipe(
+                withErrorTitle('Editing pool'),
                 tap(
                     () => {
                         this.notificationService.emit(
@@ -98,8 +98,6 @@ export class PoolEditService {
                         );
                         this.onSaved();
                     },
-                    (err) =>
-                        this.errorHandler.emitAPIError(err, 'Editing pool'),
                 ),
                 finalize(() =>
                     this.requestsCountSubject$.next(

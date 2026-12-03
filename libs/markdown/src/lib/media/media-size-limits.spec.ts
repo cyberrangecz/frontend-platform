@@ -3,43 +3,42 @@ import {
     aspectRatioOf,
     capToColumn,
     clampWidth,
-    DOWNLOAD_BUTTON_MARGIN_PIXELS,
     hasKnownDimensions,
     heightPerWidthOf,
     imageSizeLimits,
     MAXIMUM_SCALE,
     shownWidthOf,
+    STATUS_CIRCLE_MARGIN_PIXELS,
+    STATUS_CIRCLE_PIXELS,
     typedWidthOf,
     VIDEO_MINIMUM_WIDTH_PIXELS,
     videoSizeLimits,
 } from './media-size-limits';
 
-const BUTTON = { width: 140, height: 40 };
-const BUTTON_WIDTH_WITH_MARGIN = BUTTON.width + 2 * DOWNLOAD_BUTTON_MARGIN_PIXELS;
+const CIRCLE_SIZE_WITH_MARGIN = STATUS_CIRCLE_PIXELS + 2 * STATUS_CIRCLE_MARGIN_PIXELS;
 
 describe('imageSizeLimits', () => {
     it('allows up to twice the stored width', () => {
-        expect(imageSizeLimits({ width: 800, height: 600 }, BUTTON).maximum).toBe(MAXIMUM_SCALE * 800);
+        expect(imageSizeLimits({ width: 800, height: 600 }).maximum).toBe(MAXIMUM_SCALE * 800);
     });
 
-    it('keeps the download button and its margin inside the narrowest frame', () => {
-        expect(imageSizeLimits({ width: 800, height: 600 }, BUTTON).minimum).toBe(BUTTON_WIDTH_WITH_MARGIN);
+    it('keeps the status circle and its margin inside the narrowest frame', () => {
+        expect(imageSizeLimits({ width: 600, height: 600 }).minimum).toBe(CIRCLE_SIZE_WITH_MARGIN);
     });
 
-    it('widens the narrowest frame of a wide, flat picture so the button keeps its height margin', () => {
-        const { minimum } = imageSizeLimits({ width: 2000, height: 100 }, BUTTON);
-        const heightForButton = BUTTON.height + 2 * DOWNLOAD_BUTTON_MARGIN_PIXELS;
-        expect(minimum).toBe((heightForButton * 2000) / 100);
+    it('widens the narrowest frame of a wide, flat picture so the circle keeps its height margin', () => {
+        const { minimum } = imageSizeLimits({ width: 2000, height: 100 });
+        expect(minimum).toBe((CIRCLE_SIZE_WITH_MARGIN * 2000) / 100);
     });
 
     it('takes the own width of a tiny image as both limits it cannot go below, never inverting them', () => {
-        const limits = imageSizeLimits({ width: 40, height: 30 }, BUTTON);
+        const limits = imageSizeLimits({ width: 40, height: 30 });
         expect(limits.minimum).toBe(40);
         expect(limits.maximum).toBe(80);
     });
 
     it('leaves the maximum open while the stored width is unknown', () => {
-        expect(imageSizeLimits({}, BUTTON)).toEqual({ minimum: BUTTON_WIDTH_WITH_MARGIN, maximum: Number.POSITIVE_INFINITY });
+        expect(imageSizeLimits({})).toEqual({ minimum: CIRCLE_SIZE_WITH_MARGIN, maximum: Number.POSITIVE_INFINITY });
     });
 });
 
@@ -70,7 +69,7 @@ describe('clampWidth', () => {
     });
 
     it('keeps a tiny image between its own width and twice it', () => {
-        const limits = imageSizeLimits({ width: 40, height: 30 }, BUTTON);
+        const limits = imageSizeLimits({ width: 40, height: 30 });
         expect(clampWidth(10, limits)).toBe(40);
         expect(clampWidth(500, limits)).toBe(80);
     });
@@ -78,16 +77,16 @@ describe('clampWidth', () => {
 
 describe('clampWidth with an open maximum', () => {
     it('returns a finite width, never an infinite one', () => {
-        const limits = imageSizeLimits({}, BUTTON);
-        expect(clampWidth(Number.POSITIVE_INFINITY, limits)).toBe(BUTTON_WIDTH_WITH_MARGIN);
-        expect(clampWidth(Number.NaN, limits)).toBe(BUTTON_WIDTH_WITH_MARGIN);
+        const limits = imageSizeLimits({});
+        expect(clampWidth(Number.POSITIVE_INFINITY, limits)).toBe(CIRCLE_SIZE_WITH_MARGIN);
+        expect(clampWidth(Number.NaN, limits)).toBe(CIRCLE_SIZE_WITH_MARGIN);
         expect(clampWidth(900, limits)).toBe(900);
     });
 });
 
 describe('whole-pixel limits', () => {
     it('rounds a fractional minimum up, so a card never goes below what it needs', () => {
-        const { minimum } = imageSizeLimits({ width: 2000, height: 100 }, BUTTON);
+        const { minimum } = imageSizeLimits({ width: 2000, height: 100 });
         expect(Number.isInteger(minimum)).toBe(true);
     });
 

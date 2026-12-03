@@ -3,45 +3,47 @@
 
 :host {
     position: relative;
-    display: grid;
+    z-index: 1;
+    display: block;
+    box-sizing: border-box;
     width: tokens.$resize-handle-size;
     height: tokens.$resize-handle-size;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--mat-sys-surface-container-lowest);
-    color: var(--mat-sys-on-surface-variant);
+    border: 0 solid var(--mat-sys-outline);
+    border-right-width: tokens.$resize-handle-stroke;
+    border-bottom-width: tokens.$resize-handle-stroke;
+    border-bottom-right-radius: calc(#{presentation.$card-radius} + #{tokens.$resize-handle-offset} + #{tokens.$resize-handle-stroke});
     cursor: nwse-resize;
     touch-action: none;
     user-select: none;
     outline: none;
-    transition:
-        background-color tokens.$duration-quick ease,
-        color tokens.$duration-quick ease,
-        scale tokens.$duration-base presentation.$ease-decelerate;
+    transition: border-color tokens.$duration-quick ease;
 
-    box-shadow: tokens.$floating-shadow;
+    /// Widens the grab area beyond the thin bracket.
+    &::before {
+        content: '';
+        position: absolute;
+        inset: calc(-1 * var(--space-xs));
+    }
 
     &:hover {
-        background: color-mix(in srgb, var(--mat-sys-primary) 10%, var(--mat-sys-surface-container-lowest));
-        color: var(--mat-sys-primary);
+        border-color: var(--mat-sys-primary);
     }
 
     &:focus-visible {
-        @include tokens.focus-ring(tokens.$floating-shadow);
+        border-color: var(--mat-sys-primary);
+        outline: tokens.$focus-ring-width solid var(--mat-sys-primary);
+        outline-offset: var(--space-3xs);
     }
 }
 
 :host(.resize-handle--active) {
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
-    scale: 1.125;
+    border-color: var(--mat-sys-primary);
 }
 
-.resize-handle-grip {
-    width: var(--font-size-xl);
-    height: var(--font-size-xl);
-    font-size: var(--font-size-xl);
-    rotate: -45deg;
+:host(.resize-handle--fixed),
+:host(.resize-handle--fixed:hover) {
+    border-color: var(--mat-sys-outline-variant);
+    cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: reduce) {

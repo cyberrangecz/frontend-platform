@@ -32,11 +32,11 @@ $tab-indicator: var(--space-4xs);
 
 .editor-strip {
     display: grid;
-    grid-template-columns: 1fr auto 1fr auto;
+    grid-template-columns: 1fr auto auto 1fr;
     grid-template-rows: $strip-height;
-    grid-template-areas: 'mode format materials expand';
+    grid-template-areas: 'mode format expand materials';
     align-items: center;
-    background: var(--mat-sys-surface-container-low);
+    background: var(--mat-sys-surface-container);
     box-shadow: inset 0 -1px 0 $rule-color;
 }
 
@@ -86,6 +86,12 @@ $tab-indicator: var(--space-4xs);
     grid-area: format;
 }
 
+.editor-strip--expandable .editor-format {
+    align-self: center;
+    padding-inline-end: var(--space-xs);
+    border-inline-end: 1px solid color-mix(in srgb, $rule-color 60%, transparent);
+}
+
 .editor-strip--readonly {
     .editor-format,
     .editor-materials {
@@ -118,9 +124,12 @@ $tab-indicator: var(--space-4xs);
             'format format format';
     }
 
-    .editor-format {
+    .editor-format,
+    .editor-strip--expandable .editor-format {
         align-self: stretch;
         min-block-size: $strip-height;
+        padding-inline-end: 0;
+        border-inline-end: none;
         box-shadow: inset 0 1px 0 $rule-color;
     }
 }

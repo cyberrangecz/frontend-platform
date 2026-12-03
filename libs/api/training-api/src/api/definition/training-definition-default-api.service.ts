@@ -26,7 +26,10 @@ import {
 import { defer, fromEvent, merge, Observable, of, throwError } from 'rxjs';
 import { map, mergeMap, switchMap, take } from 'rxjs/operators';
 import { multipartBodyOf } from '../../mappers/training-definition/attachment-multipart';
-import { withAttachmentSaveMessages } from './attachment-save-error';
+import {
+    BUDGET_EXCEEDED_STATUS,
+    withAttachmentSaveMessages,
+} from './attachment-save-error';
 import { REPORTED_FAILURE_STATUSES } from './training-attachment-api.service';
 import {
     TrainingDefinitionDTO,
@@ -383,6 +386,7 @@ export class TrainingDefinitionDefaultApi extends LinearTrainingDefinitionApi {
                         'Update training definition',
                     )
                     .withBody(body)
+                    .setExpectedErrors([BUDGET_EXCEEDED_STATUS])
                     .withMapper((response) =>
                         TrainingDefinitionMapper.withLevelsFromDTO(response),
                     )
@@ -411,6 +415,7 @@ export class TrainingDefinitionDefaultApi extends LinearTrainingDefinitionApi {
                         TrainingDefinitionWithLevelsDTO
                     >(this.trainingDefsEndpointUri, 'Create training definition')
                     .withBody(body)
+                    .setExpectedErrors([BUDGET_EXCEEDED_STATUS])
                     .withMapper((response) =>
                         TrainingDefinitionMapper.withLevelsFromDTO(response),
                     )

@@ -37,10 +37,12 @@ export abstract class LinearTrainingInstanceApi {
      * Sends http request to retrieve all training runs associated with training instance
      * @param trainingInstanceId id of a training instance associated with training runs
      * @param pagination requested pagination
+     * @param background true when a repeating background poll issues the request
      */
     abstract getAssociatedTrainingRuns(
         trainingInstanceId: number,
         pagination: OffsetPaginationEvent<TrainingRunSort>,
+        background?: boolean,
     ): Observable<OffsetPaginatedResource<TrainingRun>>;
 
     /**

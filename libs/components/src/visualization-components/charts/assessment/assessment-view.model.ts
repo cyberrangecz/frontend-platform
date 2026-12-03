@@ -23,8 +23,10 @@ export interface TraineeIdentity {
     readonly runId: number;
     /** Backing user identifier. */
     readonly userId: number;
-    /** Resolved display name, falling back to login then the numeric id. */
+    /** Resolved full name, falling back to login then the numeric id; the sort and export key. */
     readonly name: string;
+    /** Name rendered on screen; abridged when the full name is very long. */
+    readonly displayName: string;
     /** Resolved login handle; empty string when unknown. */
     readonly login: string;
     /** Resolved email; empty string when unknown. */

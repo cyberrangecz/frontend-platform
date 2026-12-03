@@ -21,6 +21,9 @@ const NARROW_VIEWPORT = { width: 480, height: 900 };
 const NARROWER_THAN_VIDEO_MINIMUM_VIEWPORT = { width: 320, height: 900 };
 const ROUNDING_TOLERANCE_PIXELS = 2;
 const DRAG_STEPS = 12;
+const RESIZE_ACTIVE_CLASS = /(^|\s)resize-handle--active(\s|$)/;
+const DRAG_IDENTITY_ATTRIBUTE = 'data-e2e-drag-identity';
+const SESSION_CHECK_TIMEOUT = 1000;
 const KEY_STEP_PIXELS = 16;
 const MAXIMUM_SCALE = 2;
 const VIDEO_MINIMUM_WIDTH = 352;
@@ -85,7 +88,6 @@ async function openInfoEditorInPreview(
     content: string,
     files: readonly AttachmentFixture[],
 ): Promise<Opened> {
-    await page.setViewportSize(WIDE_VIEWPORT);
     const definition = await importDefinitionBody(
         api,
         definitionWithInfoLevel(title, content),
@@ -250,9 +252,45 @@ async function dragHandle(
         Math.max(startY + deltaY, 1),
         WIDE_VIEWPORT.height - 1,
     );
+    await handle.evaluate((element, marker) => {
+        element.setAttribute(marker, '');
+    }, DRAG_IDENTITY_ATTRIBUTE);
+
     await page.mouse.move(startX, startY);
+    await expect
+        .poll(
+            () =>
+                handle.evaluate(
+                    (element, [x, y]) => {
+                        const hit = element.ownerDocument.elementFromPoint(
+                            x,
+                            y,
+                        );
+                        return hit && element.contains(hit)
+                            ? 'handle'
+                            : `<${hit?.tagName.toLowerCase() ?? 'nothing'} class="${hit?.getAttribute('class') ?? ''}">`;
+                    },
+                    [startX, startY],
+                ),
+            {
+                message: `press at (${startX}, ${startY}) must meet the handle`,
+                timeout: SESSION_CHECK_TIMEOUT,
+            },
+        )
+        .toBe('handle');
     await page.mouse.down();
+    await expect
+        .soft(handle, 'resize session started on press')
+        .toHaveClass(RESIZE_ACTIVE_CLASS, { timeout: SESSION_CHECK_TIMEOUT });
     await page.mouse.move(targetX, targetY, { steps: DRAG_STEPS });
+    await expect
+        .soft(handle, 'resize session still active mid-drag')
+        .toHaveClass(RESIZE_ACTIVE_CLASS, { timeout: SESSION_CHECK_TIMEOUT });
+    await expect
+        .soft(handle, 'handle element kept during drag')
+        .toHaveAttribute(DRAG_IDENTITY_ATTRIBUTE, '', {
+            timeout: SESSION_CHECK_TIMEOUT,
+        });
     const limits = await limitsOf(handle);
     await page.mouse.up();
     return limits;
@@ -281,7 +319,7 @@ async function focusedLimitsOf(
 }
 
 test.describe('linear-definition.attachments-resize', () => {
-    test.use({ account: 'trainingDesigner' });
+    test.use({ account: 'trainingDesigner', viewport: WIDE_VIEWPORT });
 
     test('writes ?maxWidth into the reference when the handle is dragged in Preview', async ({
         page,
@@ -484,51 +522,44 @@ test.describe('linear-definition.attachments-resize', () => {
         ).toBeDisabled();
     });
 
-    test('puts the handle outside the corner of a small card and over the corner of a larger one', async ({
+    test('wraps the corner of a small card and of a larger one with the handle bracket', async ({
         page,
         apiAs,
         uniqueName,
     }) => {
         const api = apiAs('trainingDesigner');
-        const compact = await openInfoEditorInPreview(
-            page,
-            api,
-            uniqueName('resize-handle-compact'),
-            COMPACT_IMAGE_FIXTURE.reference,
-            [COMPACT_IMAGE_FIXTURE],
-        );
-        await settledWidthOf(mediaFrameOf(compact.frame, IMAGE_FRAME));
-        await revealHandle(compact.frame);
-        const compactFrameBox = (await mediaFrameOf(
-            compact.frame,
-            IMAGE_FRAME,
-        ).boundingBox())!;
-        const compactHandleBox = (await handleOf(compact.frame).boundingBox())!;
-        expect(compactHandleBox.y).toBeGreaterThanOrEqual(
-            compactFrameBox.y +
-                compactFrameBox.height -
-                ROUNDING_TOLERANCE_PIXELS,
-        );
-
-        const larger = await openInfoEditorInPreview(
-            page,
-            api,
-            uniqueName('resize-handle-larger'),
-            SMALL_IMAGE_FIXTURE.reference,
-            [SMALL_IMAGE_FIXTURE],
-        );
-        await settledWidthOf(mediaFrameOf(larger.frame, IMAGE_FRAME));
-        await revealHandle(larger.frame);
-        const largerFrameBox = (await mediaFrameOf(
-            larger.frame,
-            IMAGE_FRAME,
-        ).boundingBox())!;
-        const largerHandleBox = (await handleOf(larger.frame).boundingBox())!;
-        expect(largerHandleBox.y + largerHandleBox.height).toBeLessThanOrEqual(
-            largerFrameBox.y +
-                largerFrameBox.height +
-                ROUNDING_TOLERANCE_PIXELS,
-        );
+        const cases = [
+            ['compact', COMPACT_IMAGE_FIXTURE],
+            ['larger', SMALL_IMAGE_FIXTURE],
+        ] as const;
+        for (const [size, fixture] of cases) {
+            const { frame } = await openInfoEditorInPreview(
+                page,
+                api,
+                uniqueName(`resize-handle-${size}`),
+                fixture.reference,
+                [fixture],
+            );
+            await settledWidthOf(mediaFrameOf(frame, IMAGE_FRAME));
+            await revealHandle(frame);
+            const frameBox = (await mediaFrameOf(
+                frame,
+                IMAGE_FRAME,
+            ).boundingBox())!;
+            const handleBox = (await handleOf(frame).boundingBox())!;
+            const overhangRight =
+                handleBox.x + handleBox.width - (frameBox.x + frameBox.width);
+            const overhangBottom =
+                handleBox.y + handleBox.height - (frameBox.y + frameBox.height);
+            expect(overhangRight).toBeGreaterThanOrEqual(
+                -ROUNDING_TOLERANCE_PIXELS,
+            );
+            expect(overhangRight).toBeLessThanOrEqual(handleBox.width / 2);
+            expect(overhangBottom).toBeGreaterThanOrEqual(
+                -ROUNDING_TOLERANCE_PIXELS,
+            );
+            expect(overhangBottom).toBeLessThanOrEqual(handleBox.height / 2);
+        }
     });
 
     test('caps a resize at the editor column and leaves a saved width alone when the column narrows', async ({

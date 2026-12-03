@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { SandboxInstanceApi } from '@crczp/sandbox-api';
 import { SandboxVpnCommand } from '@crczp/sandbox-model';
-import { ErrorHandlerService, PortalConfig } from '@crczp/utils';
+import { PortalConfig } from '@crczp/utils';
 import {
     BehaviorSubject,
     defer,
@@ -12,6 +12,7 @@ import {
     throwError,
     timer,
 } from 'rxjs';
+import { withErrorTitle } from '@crczp/api-common';
 
 /**
  * Provides the means of reaching a sandbox, as a downloadable SSH client configuration or as a VPN
@@ -20,7 +21,6 @@ import {
 @Injectable()
 export class SandboxAccessService {
     private readonly sandboxApi = inject(SandboxInstanceApi);
-    private readonly errorHandler = inject(ErrorHandlerService);
     private readonly pollingPeriod =
         inject(PortalConfig).polling.pollingPeriodLongMs;
 
@@ -45,13 +45,10 @@ export class SandboxAccessService {
     readonly isProvisioning$ = this.isProvisioningSubject$.asObservable();
 
     getSshConfigFile(sandboxInstanceId: string) {
-        this.sandboxApi.getUserSshAccess(sandboxInstanceId).subscribe({
-            error: (err) =>
-                this.errorHandler.emitAPIError(
-                    err,
-                    `User SSH Access for sandbox: ${sandboxInstanceId}`,
-                ),
-        });
+        this.sandboxApi
+            .getUserSshAccess(sandboxInstanceId)
+            .pipe(withErrorTitle(`User SSH Access for sandbox: ${sandboxInstanceId}`))
+            .subscribe();
     }
 
     /**

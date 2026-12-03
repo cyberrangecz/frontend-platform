@@ -27,6 +27,7 @@ import {
     CsvExportable,
     ECHARTS_CORE_PROVIDER,
     EchartsChartBase,
+    formatChartNumber,
     LevelBasicView,
     mergeSourceStatuses,
     PALETTE,
@@ -282,7 +283,7 @@ export class TimeVsScoreChartComponent
                 nameRotate: 90,
                 nameTextStyle: { color: PALETTE.blue.color, align: 'center' },
                 minInterval: 1,
-                axisLabel: { color: mutedText },
+                axisLabel: { color: mutedText, formatter: formatChartNumber },
             },
             {
                 ...baseValueAxisDefaults(palette),
@@ -297,7 +298,7 @@ export class TimeVsScoreChartComponent
                 nameTextStyle: { color: PALETTE.orange.color, align: 'center' },
                 minInterval: 1,
                 splitLine: { show: false },
-                axisLabel: { color: mutedText },
+                axisLabel: { color: mutedText, formatter: formatChartNumber },
             },
         ] as YAXisComponentOption[];
 

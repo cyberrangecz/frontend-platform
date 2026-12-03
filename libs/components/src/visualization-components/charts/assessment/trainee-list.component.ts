@@ -65,6 +65,8 @@ function ariaSortFor(key: SortKey, sort: Sort): AriaSort {
 
 /** One roster row: a trainee's identity, its sortable fields, and per-column cell text. */
 interface TraineeRow extends TraineeSortFields {
+    /** Name rendered on screen; abridged when the full name is very long. */
+    readonly displayName: string;
     /** Training run identifier; the stable row key and focused-trainee-selection value. */
     readonly runId: number;
     /** Raw base64 avatar picture without a data-URL prefix; empty when none. */
@@ -145,6 +147,7 @@ export class TraineeListComponent {
             return {
                 ...fields,
                 runId: trainee.runId,
+                displayName: trainee.displayName,
                 picture: trainee.picture,
                 cells,
                 emphasis: emphasisFor(highlight, trainee.runId),

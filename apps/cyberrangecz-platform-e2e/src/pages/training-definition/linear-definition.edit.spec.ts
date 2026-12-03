@@ -8,7 +8,7 @@ import {
 } from '../../support/scenario/shared-training-loader';
 import { DefinitionEditorPage } from '../../support/pages/training-definition/definition-editor.page';
 import { expectInputValues } from '../../support/pages/training-definition/input-values';
-import { QUESTION_STEP_ICON } from '../../support/pages/training-definition/level-forms';
+import { fillMarkdown, QUESTION_STEP_ICON } from '../../support/pages/training-definition/level-forms';
 import {
     changeDefinitionState,
     createEmptyDefinition,
@@ -65,6 +65,7 @@ async function saveAndWait(editor: DefinitionEditorPage): Promise<void> {
     ).toHaveCount(0);
     await editor.saveButton.click();
     await waitForNotification(editor.page, /saved/i);
+    await expect(editor.unsavedChangesWarning).toBeHidden();
 }
 
 /** Dispatches a paste event carrying the text to the input. */
@@ -772,7 +773,7 @@ test.describe('linear-definition.edit', () => {
 
         await test.step('keeps special characters of title and content as literal text', async () => {
             await editor.infoLevel.title.fill(SPECIAL_TEXT);
-            await editor.infoLevel.content.fill(SPECIAL_TEXT);
+            await fillMarkdown(editor.infoLevel.content, SPECIAL_TEXT);
             await saveAndWait(editor);
             const level = await levelByTitle(api, definition.id, SPECIAL_TEXT);
             expect.soft(level['content'], 'stored content').toBe(SPECIAL_TEXT);
@@ -785,9 +786,9 @@ test.describe('linear-definition.edit', () => {
         });
 
         await test.step('saves a new title and content', async () => {
-            await editor.openLevel(LEVEL_INDEX.info);
+            await editor.openLevel(LEVEL_INDEX.info, SPECIAL_TEXT);
             await editor.infoLevel.title.fill('Briefing renamed');
-            await editor.infoLevel.content.fill('**new** content');
+            await fillMarkdown(editor.infoLevel.content, '**new** content');
             await saveAndWait(editor);
             const level = await levelByTitle(
                 api,
@@ -857,8 +858,8 @@ test.describe('linear-definition.edit', () => {
             await editor.openLevel(LEVEL_INDEX.access);
             await editor.accessLevel.title.fill('Access renamed');
             await editor.accessLevel.passkey.fill('new-passkey');
-            await editor.accessLevel.cloudContent.fill('cloud text');
-            await editor.accessLevel.localContent.fill('local text');
+            await fillMarkdown(editor.accessLevel.cloudContent, 'cloud text');
+            await fillMarkdown(editor.accessLevel.localContent, 'local text');
             await saveAndWait(editor);
             const level = await levelByTitle(
                 api,
@@ -1019,8 +1020,8 @@ test.describe('linear-definition.edit', () => {
         await test.step('keeps special characters of content, solution and answer as literal text', async () => {
             await editor.openLevel(LEVEL_INDEX.firstTraining);
             await form.variantAnswers.uncheck();
-            await form.content.fill(SPECIAL_TEXT);
-            await form.solution.fill(SPECIAL_TEXT);
+            await fillMarkdown(form.content, SPECIAL_TEXT);
+            await fillMarkdown(form.solution, SPECIAL_TEXT);
             await form.staticAnswer.fill('Žluťoučký');
             await saveAndWait(editor);
             const level = await levelByTitle(
@@ -1040,8 +1041,8 @@ test.describe('linear-definition.edit', () => {
             await form.title.fill('Training renamed');
             await form.estimatedDuration.fill('12');
             await form.minimalSolveTime.fill('3');
-            await form.content.fill('new level content');
-            await form.solution.fill('new level solution');
+            await fillMarkdown(form.content, 'new level content');
+            await fillMarkdown(form.solution, 'new level solution');
             await form.points.fill('40');
             await form.incorrectAnswerLimit.fill('7');
             await form.staticAnswer.fill('new-answer');
@@ -1082,7 +1083,7 @@ test.describe('linear-definition.edit', () => {
         });
 
         await test.step('saves the second training level independently of the first', async () => {
-            await editor.openLevel(LEVEL_INDEX.secondTraining);
+            await editor.openLevel(LEVEL_INDEX.secondTraining, TITLES.secondTraining);
             await form.points.fill('30');
             await saveAndWait(editor);
             expect
@@ -1112,7 +1113,7 @@ test.describe('linear-definition.edit', () => {
         });
 
         await test.step('accepts the boundary value 0 in points on a level without hints', async () => {
-            await editor.openLevel(LEVEL_INDEX.firstTraining);
+            await editor.openLevel(LEVEL_INDEX.firstTraining, 'Training renamed');
             const hints = form.hints;
             await hints.open();
             for (
@@ -1239,7 +1240,7 @@ test.describe('linear-definition.edit', () => {
         await test.step('saves an edited hint title, penalty and content', async () => {
             await hints.title.fill('Edited hint');
             await hints.penalty.fill('4');
-            await hints.content.fill('Edited hint content');
+            await fillMarkdown(hints.content, 'Edited hint content');
             await saveAndWait(editor);
             expect
                 .soft((await storedHints())[0], 'first stored hint')
@@ -1253,7 +1254,7 @@ test.describe('linear-definition.edit', () => {
         await test.step('keeps special characters of the hint title and content as literal text', async () => {
             await hints.steps.first().click();
             await hints.title.fill(SPECIAL_TEXT);
-            await hints.content.fill(SPECIAL_TEXT);
+            await fillMarkdown(hints.content, SPECIAL_TEXT);
             await saveAndWait(editor);
             expect
                 .soft((await storedHints())[0], 'first stored hint')
@@ -1261,6 +1262,8 @@ test.describe('linear-definition.edit', () => {
         });
 
         await test.step('adds a hint', async () => {
+            await expect(hints.steps).toHaveCount(2);
+            await expect(editor.unsavedChangesWarning).toBeHidden();
             await hints.addButton.click();
             await expect.soft(hints.steps, 'hint steps').toHaveCount(3);
             await expect
@@ -1271,7 +1274,7 @@ test.describe('linear-definition.edit', () => {
         await test.step('saves a newly added hint', async () => {
             await hints.title.fill('Third hint');
             await hints.penalty.fill('1');
-            await hints.content.fill('Third content');
+            await fillMarkdown(hints.content, 'Third content');
             await saveAndWait(editor);
             expect.soft(await storedHints(), 'stored hints').toHaveLength(3);
         });
@@ -1710,7 +1713,7 @@ test.describe('linear-definition.edit', () => {
             await form.estimatedDuration.fill('3');
             await form.minimalSolveTime.fill(originalMinimalSolveTime);
             await form.title.fill(SPECIAL_TEXT);
-            await form.instructions.fill(SPECIAL_TEXT);
+            await fillMarkdown(form.instructions, SPECIAL_TEXT);
             await saveAndWait(editor);
             expect
                 .soft(
@@ -1727,7 +1730,7 @@ test.describe('linear-definition.edit', () => {
             await form.title.fill('Assessment renamed');
             await form.estimatedDuration.fill('9');
             await form.minimalSolveTime.fill('2');
-            await form.instructions.fill('New instructions');
+            await fillMarkdown(form.instructions, 'New instructions');
             await saveAndWait(editor);
             const level = await levelByTitle(
                 api,

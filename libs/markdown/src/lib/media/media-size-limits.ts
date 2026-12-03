@@ -3,8 +3,11 @@ import { AttachmentMetadata } from '../attachment/attachment-source';
 /** How far past the media's own pixel width a card may be dragged, as a multiple of that width. */
 export const MAXIMUM_SCALE = 2;
 
-/** Clear space kept around the download button of an image card. */
-export const DOWNLOAD_BUTTON_MARGIN_PIXELS = 16;
+/** Diameter, in CSS px, of the circle an image card shows at its centre while it loads or after it failed. */
+export const STATUS_CIRCLE_PIXELS = 48;
+
+/** Clear space kept around the status circle of an image card. */
+export const STATUS_CIRCLE_MARGIN_PIXELS = 16;
 
 /** Narrowest width, in CSS px, at which a video card's playback bar shows its fixed controls without clipping. */
 export const VIDEO_MINIMUM_WIDTH_PIXELS = 352;
@@ -52,15 +55,14 @@ function limitsFrom(minimum: number, { width }: MediaDimensions): MediaSizeLimit
 }
 
 /**
- * The widths an image or GIF card may be shown at. The minimum leaves the download button its
+ * The widths an image or GIF card may be shown at. The minimum leaves the status circle its
  * margin on every side at the picture's aspect ratio; a picture smaller than that keeps its own
  * width as the minimum.
  */
-export function imageSizeLimits(dimensions: MediaDimensions, downloadButton: MeasuredSize): MediaSizeLimits {
-    const widthForButton = downloadButton.width + 2 * DOWNLOAD_BUTTON_MARGIN_PIXELS;
-    const heightForButton = downloadButton.height + 2 * DOWNLOAD_BUTTON_MARGIN_PIXELS;
-    const widthForHeight = hasKnownDimensions(dimensions) ? (heightForButton * dimensions.width) / dimensions.height : 0;
-    const needed = Math.max(widthForButton, widthForHeight);
+export function imageSizeLimits(dimensions: MediaDimensions): MediaSizeLimits {
+    const widthForCircle = STATUS_CIRCLE_PIXELS + 2 * STATUS_CIRCLE_MARGIN_PIXELS;
+    const widthForHeight = hasKnownDimensions(dimensions) ? (widthForCircle * dimensions.width) / dimensions.height : 0;
+    const needed = Math.max(widthForCircle, widthForHeight);
     return limitsFrom(dimensions.width ? Math.min(needed, dimensions.width) : needed, dimensions);
 }
 

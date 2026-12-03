@@ -1,118 +1,160 @@
 import { inject, Injectable } from '@angular/core';
-import { SentinelAuthService } from '@sentinel/auth';
+import { SentinelAuthService, User } from '@sentinel/auth';
+import { addDays } from 'date-fns';
+import Dexie, { type Table } from 'dexie';
 import { catchError, defer, EMPTY, from, map, Observable, of, switchMap } from 'rxjs';
 
-/** The open-windows value key under which each window lists the definitions whose stored bytes it uses. */
-export const STORED_ATTACHMENT_DEFINITIONS_KEY = 'training.attachmentDefinitions';
+export type AttachmentKind = 'file' | 'poster';
 
-const STORE_NAME_PREFIX = 'crczp-attachments-';
-const LEGACY_STORE_NAME = /^crczp-attachments-\d+$/;
-const ENTRY_PATH_PREFIX = '/crczp-attachments/';
+/** How long stored bytes are kept after they are stored. */
+export const STORED_ATTACHMENT_LIFETIME_DAYS = 3;
+
+/** The name of the IndexedDB database holding the attachment bytes. */
+export const ATTACHMENT_DATABASE_NAME = 'crczp-attachments';
+
+/** One stored file or poster of a definition, kept for one user. */
+export interface StoredAttachment {
+    userId: string;
+    definitionId: number;
+    kind: AttachmentKind;
+    hash: string;
+    bytes: ArrayBuffer;
+    /** The MIME type of the stored file; empty when it has none. */
+    type: string;
+    /** Epoch milliseconds after which the record is no longer read and is deleted by the clean-up. */
+    expiresAt: number;
+    /** The training run the bytes were shown in, absent outside a run. */
+    runId?: number;
+}
+
+type StoredAttachmentKey = [userId: string, definitionId: number, kind: AttachmentKind, hash: string];
+
+class AttachmentDatabase extends Dexie {
+    declare readonly attachments: Table<StoredAttachment, StoredAttachmentKey>;
+
+    constructor() {
+        super(ATTACHMENT_DATABASE_NAME);
+        this.version(1).stores({
+            attachments: '[userId+definitionId+kind+hash], expiresAt, userId, [userId+definitionId], [userId+runId]',
+        });
+    }
+}
 
 /**
- * Attachment bytes kept in the browser's Cache Storage, which every tab of the origin shares, in one
- * cache per signed-in user and definition. Entries are named by a key unique within their
- * definition. Without a signed-in user, and with a storage that fails or is unavailable, reads come
- * back empty and writes are left undone.
+ * Attachment bytes kept in IndexedDB, which every tab of the origin shares, per signed-in user and
+ * definition. Expired records are never read. Without a signed-in user, and with a storage that
+ * fails or is unavailable (a full quota included), reads come back empty and writes and deletions
+ * are left undone.
  */
 @Injectable({ providedIn: 'root' })
 export class AttachmentByteStore {
     private readonly authentication = inject(SentinelAuthService);
+    private readonly database = new AttachmentDatabase();
+    private readonly finishedRunIds = new Set<number>();
 
-    /** The stored bytes under the key; undefined when none are stored. */
-    read(definitionId: number, key: string): Observable<Blob | undefined> {
-        return defer(() => from(caches.match(entryPathOf(key), { cacheName: this.storeNameOf(definitionId) }))).pipe(
-            switchMap((response) => (response ? from(response.blob()) : of(undefined))),
-            catchError(() => of(undefined)),
-        );
-    }
-
-    /** Stores the bytes under the key; completes without a value once written or failed. */
-    write(definitionId: number, key: string, blob: Blob): Observable<never> {
-        return defer(() => from(caches.open(this.storeNameOf(definitionId)))).pipe(
-            switchMap((cache) =>
-                from(cache.put(entryPathOf(key), new Response(blob, { headers: { 'Content-Type': blob.type } }))),
+    /** The stored bytes; undefined when none are stored, they expired, or the record holds no bytes. */
+    read(definitionId: number, kind: AttachmentKind, hash: string): Observable<Blob | undefined> {
+        return this.withUser(
+            (userId) => this.database.attachments.get([userId, definitionId, kind, hash]),
+            undefined,
+        ).pipe(
+            map((record) =>
+                record?.bytes instanceof ArrayBuffer && record.expiresAt > Date.now()
+                    ? new Blob([record.bytes], { type: record.type })
+                    : undefined,
             ),
-            switchMap(() => EMPTY),
-            catchError(() => EMPTY),
         );
     }
 
-    /** The keys stored for the definition. */
-    keys(definitionId: number): Observable<string[]> {
+    /**
+     * Stores the blob's bytes and MIME type for the signed-in user, expiring them after the stored lifetime; bytes shown
+     * in a training run are marked with it. A write whose user signed out, or whose run was deleted, before the bytes
+     * were read is dropped. Completes without a value once written, dropped or failed.
+     */
+    write(definitionId: number, kind: AttachmentKind, hash: string, blob: Blob, runId?: number): Observable<never> {
+        return this.withUser(
+            async (userId) => {
+                const bytes = await blob.arrayBuffer();
+                if (this.activeUserId() !== userId || (runId !== undefined && this.finishedRunIds.has(runId))) {
+                    return;
+                }
+                await this.database.attachments.put({
+                    userId,
+                    definitionId,
+                    kind,
+                    hash,
+                    bytes,
+                    type: blob.type,
+                    expiresAt: addDays(Date.now(), STORED_ATTACHMENT_LIFETIME_DAYS).getTime(),
+                    ...(runId !== undefined && { runId }),
+                });
+            },
+            undefined,
+        ).pipe(switchMap(() => EMPTY));
+    }
+
+    /** The kinds and hashes of the readable, unexpired bytes stored for the definition. */
+    keys(definitionId: number): Observable<Pick<StoredAttachment, 'kind' | 'hash'>[]> {
+        return this.withUser((userId) => {
+            const now = Date.now();
+            return this.database.attachments
+                .where('[userId+definitionId]')
+                .equals([userId, definitionId])
+                .filter((record) => record.bytes instanceof ArrayBuffer && record.expiresAt > now)
+                .toArray((records) => records.map(({ kind, hash }) => ({ kind, hash })));
+        }, []);
+    }
+
+    /** Deletes the expired bytes of every user; completes without a value once done or failed. */
+    deleteExpired(): Observable<never> {
+        return this.deleteWith(() => this.database.attachments.where('expiresAt').belowOrEqual(Date.now()).delete());
+    }
+
+    /**
+     * Deletes the bytes the signed-in user was shown in the run and drops later writes for it; completes without a
+     * value once done or failed.
+     */
+    deleteRun(runId: number): Observable<never> {
+        return this.deleteWith(() => {
+            this.finishedRunIds.add(runId);
+            const userId = this.activeUserId();
+            return userId === undefined
+                ? undefined
+                : this.database.attachments.where('[userId+runId]').equals([userId, runId]).delete();
+        });
+    }
+
+    /** Deletes the bytes of the user; completes without a value once done or failed. */
+    deleteUser(user: User): Observable<never> {
+        return this.deleteWith(() =>
+            user.id === undefined ? undefined : this.database.attachments.where('userId').equals(String(user.id)).delete(),
+        );
+    }
+
+    /** Deletes the bytes of every user except the signed-in one; completes without a value once done or failed. */
+    deleteOtherUsers(): Observable<never> {
+        return this.deleteWith(() => {
+            const userId = this.activeUserId();
+            return userId === undefined ? undefined : this.database.attachments.where('userId').notEqual(userId).delete();
+        });
+    }
+
+    private withUser<TResult>(query: (userId: string) => PromiseLike<TResult>, fallback: TResult): Observable<TResult> {
         return defer(() => {
-            const name = this.storeNameOf(definitionId);
-            return from(caches.has(name)).pipe(switchMap((exists) => (exists ? from(caches.open(name)) : of(undefined))));
-        }).pipe(
-            switchMap((cache) => (cache ? from(cache.keys()) : of([]))),
-            map((requests) => requests.map((request) => new URL(request.url).pathname.slice(ENTRY_PATH_PREFIX.length))),
-            catchError(() => of([])),
-        );
+            const userId = this.activeUserId();
+            return userId === undefined ? of(fallback) : from(query(userId));
+        }).pipe(catchError(() => of(fallback)));
     }
 
-    /** The definitions with bytes stored for the signed-in user. */
-    definitions(): Observable<number[]> {
-        return defer(() => from(caches.keys())).pipe(
-            map((names) => {
-                const prefix = this.userPrefix();
-                return prefix
-                    ? names
-                          .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
-                          .map((name) => Number(name.slice(prefix.length)))
-                    : [];
-            }),
-            catchError(() => of([])),
-        );
-    }
-
-    /** Deletes every entry of the definition; completes without a value once done or failed. */
-    evict(definitionId: number): Observable<never> {
-        return defer(() => from(caches.delete(this.storeNameOf(definitionId)))).pipe(
+    private deleteWith(deletion: () => PromiseLike<unknown> | undefined): Observable<never> {
+        return defer(() => from(deletion() ?? Promise.resolve())).pipe(
             switchMap(() => EMPTY),
             catchError(() => EMPTY),
         );
     }
 
-    /** Deletes the bytes of every user; completes without a value once done or failed. */
-    clear(): Observable<never> {
-        return this.deleteCachesWhere((name) => name.startsWith(STORE_NAME_PREFIX));
-    }
-
-    /** Deletes the caches of every user except the signed-in one; completes without a value once done or failed. */
-    clearOtherUsers(): Observable<never> {
-        const prefix = this.userPrefix();
-        return prefix
-            ? this.deleteCachesWhere((name) => name.startsWith(STORE_NAME_PREFIX) && !name.startsWith(prefix))
-            : EMPTY;
-    }
-
-    /** Deletes the caches named without a user; completes without a value once done or failed. */
-    clearUnscoped(): Observable<never> {
-        return this.deleteCachesWhere((name) => LEGACY_STORE_NAME.test(name));
-    }
-
-    private deleteCachesWhere(matches: (name: string) => boolean): Observable<never> {
-        return defer(() => from(caches.keys())).pipe(
-            switchMap((names) => Promise.all(names.filter(matches).map((name) => caches.delete(name)))),
-            switchMap(() => EMPTY),
-            catchError(() => EMPTY),
-        );
-    }
-
-    private userPrefix(): string | undefined {
+    private activeUserId(): string | undefined {
         const userId = this.authentication.getActiveUser()?.id;
-        return userId === undefined ? undefined : `${STORE_NAME_PREFIX}${encodeURIComponent(userId)}.`;
+        return userId === undefined ? undefined : String(userId);
     }
-
-    private storeNameOf(definitionId: number): string {
-        const prefix = this.userPrefix();
-        if (!prefix) {
-            throw new Error('No signed-in user');
-        }
-        return `${prefix}${definitionId}`;
-    }
-}
-
-function entryPathOf(key: string): string {
-    return `${ENTRY_PATH_PREFIX}${key}`;
 }

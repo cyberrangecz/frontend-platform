@@ -12,9 +12,9 @@ import { SandboxDefinition } from '@crczp/sandbox-model';
 import { EMPTY, from, Observable, of } from 'rxjs';
 import { switchMap, tap } from 'rxjs/operators';
 import { SandboxDefinitionOverviewService } from './sandbox-definition-overview.service';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -26,7 +26,6 @@ export class SandboxDefinitionOverviewConcreteService extends SandboxDefinitionO
     private router = inject(Router);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPagination: OffsetPaginationEvent<SandboxDefinitionSort>;
     private readonly loadingTracker = new LoadingTracker();
@@ -48,15 +47,12 @@ export class SandboxDefinitionOverviewConcreteService extends SandboxDefinitionO
         this.lastPagination = pagination;
         return this.loadingTracker.trackRequest(() =>
             this.api.getAll(pagination).pipe(
+                withErrorTitle('Fetching sandbox definitions'),
                 tap(
                     (paginatedResource) => {
                         this.resourceSubject$.next(paginatedResource);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching sandbox definitions',
-                        );
+                    () => {
                         this.hasErrorSubject$.next(true);
                     },
                 ),
@@ -119,16 +115,12 @@ export class SandboxDefinitionOverviewConcreteService extends SandboxDefinitionO
         sandboxDefinition: SandboxDefinition,
     ): Observable<OffsetPaginatedResource<SandboxDefinition>> {
         return this.api.delete(sandboxDefinition.id).pipe(
+            withErrorTitle('Removing sandbox definition'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         'Sandbox definition was successfully deleted',
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Removing sandbox definition',
                     ),
             ),
             switchMap(() => this.getAll(this.lastPagination)),

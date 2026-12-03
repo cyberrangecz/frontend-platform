@@ -44,6 +44,11 @@ export class MediaSizeControlComponent {
     /** A changed typed width to save, or undefined to remove the saved width. */
     readonly widthTyped = output<number | undefined>();
 
+    /** Whether the limits leave more than one width, without which the readout stays out. */
+    protected readonly hasRange = computed(() => {
+        const limits = this.limits();
+        return !!limits && limits.minimum < limits.maximum;
+    });
     protected readonly editing = signal(false);
     /** The width the field opened with. */
     protected readonly openedWidth = signal(0);

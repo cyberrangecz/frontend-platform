@@ -37,6 +37,13 @@ export function renderSlideshowPage(segments: SlideshowSegment[]): string {
   </div>
   <span id="clock">0:00 / 0:00</span>
 </footer>
+<dialog id="viewer" aria-labelledby="viewer-caption">
+  <div class="viewer-bar">
+    <span id="viewer-caption"></span>
+    <button id="viewer-close" type="button">Close</button>
+  </div>
+  <div id="viewer-media"></div>
+</dialog>
 <script type="application/json" id="manifest">${embeddable(segments)}</script>
 <script>${PLAYER_SCRIPT}</script>
 </body>

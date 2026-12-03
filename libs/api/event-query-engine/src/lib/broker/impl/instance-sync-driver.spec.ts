@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { delay, from, map, merge, of, throwError, timer, ignoreElements, Observable } from 'rxjs';
 import { PlatformEventType } from '@crczp/training-model';
 import { ErrorHandlerService } from '@crczp/utils';
@@ -233,5 +234,36 @@ describe('InstanceSyncDriver', () => {
         expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledTimes(2);
 
         second.unsubscribe();
+    });
+
+    it('stops polling and fails the readers on a non-retryable client error', async () => {
+        const driver = createDriver();
+        syncService.sync.mockReturnValue(
+            throwError(() => new HttpErrorResponse({ status: 403, url: 'https://platform.test/events' })),
+        );
+
+        const errors: unknown[] = [];
+        driver.connect([TYPE_A]).subscribe({ error: (error) => errors.push(error) });
+        await vi.advanceTimersByTimeAsync(0);
+        const callsAfterFailure = syncService.sync.mock.calls.length;
+
+        await vi.advanceTimersByTimeAsync(INTERVAL_MS * 5);
+
+        expect(errors).toHaveLength(1);
+        expect(syncService.sync).toHaveBeenCalledTimes(callsAfterFailure);
+        expect(driver.dormant).toBe(true);
+    });
+
+    it('keeps polling after a retryable client error', async () => {
+        const driver = createDriver();
+        syncService.sync.mockReturnValue(
+            throwError(() => new HttpErrorResponse({ status: 429, url: 'https://platform.test/events' })),
+        );
+
+        const subscription = driver.connect([TYPE_A]).subscribe();
+        await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2);
+
+        expect(syncService.sync.mock.calls.length).toBeGreaterThan(1);
+        subscription.unsubscribe();
     });
 });

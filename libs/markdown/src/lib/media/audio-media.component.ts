@@ -1,6 +1,7 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { AttachmentDownload } from '../attachment/attachment-download';
 import { formatDuration, lengthLabelOf } from '../attachment/attachment-kind';
 import { AttachmentMetadata } from '../attachment/attachment-source';
@@ -11,10 +12,11 @@ import { loudnessOf } from './media-loudness';
 import { MediaWaveformComponent } from './media-waveform.component';
 
 /**
- * An audio attachment. Before the download it shows a flat line, the stored length (the size
- * when the file has no metadata) and a toggle that offers the download, or playback when the file
- * is already at hand; the toggle downloads the file, decodes its waveform and plays it. The
- * toggle shows the play icon once the downloaded waves have settled into the waveform. The host carries the state (not-loaded, downloading, ready, playing, failed) as a class
+ * An audio attachment. The file downloads by itself. Until it has arrived the card shows a flat
+ * line, the stored length (the size when the file has no metadata) and a toggle that plays the
+ * file once it is at hand, starting its download at once when it has not begun; the file is then
+ * decoded into a waveform. The toggle shows the play icon once the downloaded waves have settled
+ * into the waveform. After a failure the toggle becomes a retry button in the error colour. The host carries the state (not-loaded, downloading, ready, playing, failed) as a class
  * and a data attribute, the downloaded fraction and the playback position as custom properties,
  * and whether the real waveform is drawn as a data attribute. The waveform itself is a
  * {@link MediaWaveformComponent}.
@@ -22,7 +24,7 @@ import { MediaWaveformComponent } from './media-waveform.component';
 @Component({
     selector: 'crczp-audio-media',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [MatButtonModule, MatIconModule, MediaWaveformComponent],
+    imports: [MatButtonModule, MatIconModule, MatTooltipModule, MediaWaveformComponent],
     templateUrl: './audio-media.component.html',
     styleUrl: './audio-media.component.scss',
     host: {
@@ -54,20 +56,12 @@ export class AudioMediaComponent {
         const state = this.playback.state();
         return state === 'downloading' || (state === 'ready' && this.transferShown() && this.peaks() === null && !this.decoded.error());
     });
-    /** Whether the toggle offers a download: the file is not yet at hand. */
-    private readonly offersDownload = computed(() => this.playback.state() === 'not-loaded' && !this.download.alreadyDownloaded());
     protected readonly toggleLabel = computed(() => {
         const { fileName } = this.metadata();
-        if (this.offersDownload()) {
-            return `Download and play ${fileName}`;
-        }
         return toggleLabelOf(this.preparing() ? 'downloading' : this.playback.state(), fileName);
     });
-    /** The toggle's icon: download until the file is at hand, downloading while it is prepared, else the playback icon. */
+    /** The toggle's icon: downloading while the file is prepared, else the playback icon. */
     protected readonly toggleIcon = computed(() => {
-        if (this.offersDownload()) {
-            return 'download';
-        }
         if (this.preparing()) {
             return this.transferShown() ? 'downloading' : toggleIconOf('ready');
         }
@@ -90,7 +84,10 @@ export class AudioMediaComponent {
 
     constructor() {
         this.playback.attach(new Audio());
-        afterNextRender(() => this.download.startIfSmall(this.metadata().size));
+        effect(() => {
+            const { size } = this.metadata();
+            untracked(() => this.download.autoStart(size));
+        });
         effect(() => {
             if (this.download.state() === 'loading') {
                 untracked(() => this.transferShown.set(!this.download.alreadyDownloaded()));

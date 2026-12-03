@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import type { AccountKey, BrowserKey } from './accounts';
 import { readState, statePaths, writeState } from './state-files';
 
@@ -49,6 +49,24 @@ export function findChainRecordOfPool(browser: BrowserKey, poolId: number): Chai
     }
     const record = readChainRecord(browser);
     return record.poolId === poolId ? record : undefined;
+}
+
+/** Notes that a test of the browser's chain failed on the pool, so the stages after it expect no chain results. */
+export function markChainFailed(browser: BrowserKey, poolId: number): void {
+    writeState(statePaths.chainFailure(browser), { poolId });
+}
+
+/** Withdraws the failure note of the browser's chain, as a new attempt of the chain starts. */
+export function clearChainFailure(browser: BrowserKey): void {
+    rmSync(statePaths.chainFailure(browser), { force: true });
+}
+
+/** Whether the browser's chain noted a failed test on the given pool. */
+export function chainFailedOnPool(browser: BrowserKey, poolId: number): boolean {
+    return (
+        existsSync(statePaths.chainFailure(browser)) &&
+        readState<{ poolId: number }>(statePaths.chainFailure(browser), `the ${browser}-chain project`).poolId === poolId
+    );
 }
 
 /** Starts the browser's chain record afresh, discarding one left by an earlier suite run. */

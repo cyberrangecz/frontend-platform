@@ -20,13 +20,15 @@ main h1 { font-size: 16px; margin: 0 0 4px; overflow-wrap: anywhere; }
 .tiles[data-count="1"] .tile { grid-column: 2 / 4; grid-row: 1; }
 .tile video, .tile img, .tile-empty { width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: contain; display: block; }
 .tile-empty { display: grid; place-items: center; color: #aaa; }
+.tile-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.tile-open:focus-visible, .gallery a:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
 .tile figcaption { font-size: 12px; font-weight: 600; color: #1a7f37; padding: 2px 0; }
 .tile figcaption.tile-label--unexpected { color: #cf222e; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff4f4; border: 1px solid #f5c2c7; padding: 8px; }
 h3 { font-size: 13px; margin: 12px 0 4px; }
 .gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gallery figure { margin: 0; width: 220px; }
-.gallery img { width: 100%; border: 1px solid #ccc; }
+.gallery img { width: 100%; border: 1px solid #ccc; cursor: zoom-in; }
 .gallery figcaption { font-size: 12px; color: #57606a; }
 table { border-collapse: collapse; margin-top: 8px; font-size: 12px; }
 td, th { border: 1px solid #ddd; padding: 2px 6px; text-align: left; vertical-align: top; }
@@ -38,6 +40,10 @@ footer button { flex: none; width: 64px; }
 .seek-markers button { position: absolute; top: 0; width: 4px; height: 14px; padding: 0; border: 0; background: #6e7781; cursor: pointer; transform: translateX(-50%); }
 .seek-markers button.marker-failed { background: #cf222e; }
 #clock { flex: none; font-variant-numeric: tabular-nums; }
+dialog { padding: 0; border: 0; background: #000; color: #fff; max-width: 94vw; max-height: 94vh; overflow: hidden; }
+dialog::backdrop { background: rgb(0 0 0 / 0.75); }
+.viewer-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 4px 4px 4px 10px; font-size: 12px; }
+#viewer-media img, #viewer-media video { display: block; max-width: 94vw; max-height: calc(94vh - 36px); }
 `;
 
 export const PLAYER_SCRIPT = `
@@ -56,6 +62,9 @@ const seekElement = document.getElementById('seek');
 const toggleElement = document.getElementById('toggle');
 const clockElement = document.getElementById('clock');
 const speedElement = document.getElementById('speed');
+const viewerElement = document.getElementById('viewer');
+const viewerMediaElement = document.getElementById('viewer-media');
+const viewerCaptionElement = document.getElementById('viewer-caption');
 
 let totalSeconds = 0;
 let runTime = 0;
@@ -65,6 +74,7 @@ let playing = false;
 let rate = 1;
 let timelineDirty = false;
 let lastFrame = performance.now();
+let resumeAfterViewer = false;
 
 const isUnexpected = (clip) => clip.status !== clip.expectedStatus && clip.status !== 'skipped';
 
@@ -131,6 +141,44 @@ function locate(time) {
   return 0;
 }
 
+function openViewer(media, caption) {
+  resumeAfterViewer = playing;
+  if (playing) setPlaying(false);
+  viewerCaptionElement.textContent = caption;
+  viewerMediaElement.replaceChildren(media);
+  viewerElement.showModal();
+}
+
+function showScreenshot(path, caption) {
+  const image = element('img');
+  image.src = path;
+  image.alt = caption;
+  openViewer(image, caption);
+}
+
+function showVideo(path, startSeconds, caption) {
+  const video = document.createElement('video');
+  video.controls = true;
+  video.muted = true;
+  video.playsInline = true;
+  video.defaultPlaybackRate = rate;
+  video.addEventListener('loadedmetadata', () => {
+    video.currentTime = startSeconds;
+    video.play().catch(() => {});
+  }, { once: true });
+  video.src = path;
+  openViewer(video, caption);
+}
+
+function openable(media, label, open) {
+  const button = element('button', undefined, 'tile-open');
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', open);
+  button.append(media);
+  return button;
+}
+
 function buildTile(clip) {
   const tile = element('figure', undefined, 'tile');
   tile.dataset.browser = clip.browser;
@@ -148,11 +196,16 @@ function buildTile(clip) {
       recordDuration(clip, video.duration);
       syncTiles(true);
     });
-    media = video;
+    media = openable(video, 'Open ' + clip.browser + ' video', () => {
+      const atEnd = video.ended || video.currentTime >= video.duration - 0.05;
+      showVideo(video.currentSrc || video.src, atEnd ? 0 : video.currentTime, clip.browser + ' · video');
+    });
   } else if (clip.screenshots.length > 0) {
-    media = document.createElement('img');
-    media.src = clip.screenshots[clip.screenshots.length - 1].path;
-    media.alt = 'Final screenshot, ' + clip.browser;
+    const finalShot = clip.screenshots[clip.screenshots.length - 1];
+    const image = document.createElement('img');
+    image.src = finalShot.path;
+    image.alt = 'Final screenshot, ' + clip.browser;
+    media = openable(image, 'Open ' + clip.browser + ' final screenshot', () => showScreenshot(finalShot.path, clip.browser + ' · ' + finalShot.label));
   } else {
     media = element('div', 'No video', 'tile-empty');
   }
@@ -173,6 +226,11 @@ function renderDetails(segment) {
     const link = element('a');
     link.href = shot.path;
     link.target = '_blank';
+    link.addEventListener('click', (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      showScreenshot(shot.path, clip.browser + ' · ' + shot.label);
+    });
     const image = element('img');
     image.src = shot.path;
     image.alt = shot.label;
@@ -342,7 +400,16 @@ function renderSummary() {
 toggleElement.addEventListener('click', () => setPlaying(!playing));
 seekElement.addEventListener('input', () => seekTo(Number(seekElement.value) / 1000));
 speedElement.addEventListener('change', () => { rate = Number(speedElement.value); syncTiles(true); });
+viewerElement.addEventListener('close', () => {
+  viewerMediaElement.replaceChildren();
+  if (resumeAfterViewer) setPlaying(true);
+});
+viewerElement.addEventListener('click', (event) => {
+  if (event.target === viewerElement) viewerElement.close();
+});
+document.getElementById('viewer-close').addEventListener('click', () => viewerElement.close());
 document.addEventListener('keydown', (event) => {
+  if (viewerElement.open) return;
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
   if (event.key === 'ArrowRight' || event.key === 'n') seekToSegment(currentIndex + 1);
   if (event.key === 'ArrowLeft' || event.key === 'p') seekToSegment(currentIndex - 1);

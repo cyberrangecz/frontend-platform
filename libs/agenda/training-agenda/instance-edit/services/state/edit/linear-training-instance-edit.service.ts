@@ -6,11 +6,7 @@ import {
 } from '@crczp/training-api';
 import { PoolApi, SandboxDefinitionApi } from '@crczp/sandbox-api';
 import { Router } from '@angular/router';
-import {
-    ErrorHandlerService,
-    NotificationService,
-    PortalConfig,
-} from '@crczp/utils';
+import { NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
 
 @Injectable()
@@ -22,7 +18,6 @@ export class LinearTrainingInstanceEditService extends CommonTrainingInstanceEdi
             inject(PoolApi),
             inject(SandboxDefinitionApi),
             inject(Router),
-            inject(ErrorHandlerService),
             inject(NotificationService),
             inject(PortalConfig),
             (id: number) =>

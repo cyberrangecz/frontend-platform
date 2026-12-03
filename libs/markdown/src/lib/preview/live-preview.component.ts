@@ -15,12 +15,12 @@ import { BlockEditorExit, BlockSelectionGrowth, BlockSourceEditorComponent, Care
 import { ATTACHMENT_CARDS, cardOfKind } from '../media/attachment-cards';
 import { FocusStep } from '../media/media-item-actions';
 import { insertBlock, mappedOffset, referenceMarkdownOf, trailingNewlines } from '../model/attachment-references';
-import { MarkdownEdit, relabelReference, relinkReference, removeReference, resizeReference, revertEdit } from '../model/level-edits';
+import { labelAfterRelink, MarkdownEdit, relabelReference, relinkReference, removeReference, resizeReference, revertEdit } from '../model/level-edits';
 import { isMediaOnlyBlock, MarkdownBlock, markdownBlocksOf, MediaReference } from '../model/markdown-blocks';
 import { MarkdownBlockComponent } from '../render/markdown-block.component';
 import { PreviewBlockDirective } from './preview-block.directive';
 import { coveringSpan, draggedSelection, grownSelection, neighbourOf, SourceSpan, TextSelection } from './block-selection';
-import { MAX_PREVIEW_WIDTH_PERCENT, MIN_PREVIEW_WIDTH_PERCENT, percentForPointer, PreviewWidth } from './preview-width.service';
+import { MIN_PREVIEW_WIDTH, PreviewWidth, widthForPointer } from './preview-width.service';
 import { EditSession, groupDetails, PreviewBlock, PreviewDetails, PreviewEditor, PreviewItem } from './preview-items';
 
 /** Which card of a file block takes focus when the keyboard arrives at the block. */
@@ -31,9 +31,14 @@ const INTERACTIVE_SELECTOR = 'a, button, input, audio, video, crczp-attachment-m
 const BLOCK_SELECTOR = '.preview-block';
 const MEDIA_BLOCK_CLASS = 'preview-block--media';
 const TAIL_CLASS = 'preview-tail';
-/** How far, in pixels, the pointer may sit from the edge of a media block and still reach the slot beside it. */
+const DETAILS_BODY_CLASS = 'preview-details-body';
+/** Pixels an arrow key press on a width hairline widens or narrows the preview by. */
+const KEYBOARD_WIDTH_STEP = 40;
+/** How far, in pixels, the pointer may sit from the line of an insert slot and still reach it. */
 const INSERT_SLOT_REACH = 12;
 const CARD_SELECTOR = 'crczp-attachment-media';
+const CARD_CONTROLS_SELECTOR = 'crczp-media-size-control, crczp-media-resize-handle, crczp-media-toolbar';
+const RESIZING_SELECTOR = '.size-control--resizing';
 const HEADING_SOURCE_PATTERN = /^(#{1,6})\s/;
 const RULE_SOURCE_PATTERN = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 /** Deepest heading level with spacing of its own; deeper headings render alike. */
@@ -70,6 +75,8 @@ interface DropGap {
         '(dragleave)': 'onDragLeave($event)',
         '(drop)': 'onDrop($event)',
         '(mousemove)': 'onPointerDrag($event); onPointerHover($event)',
+        '(pointermove)': 'onPointerHover($event)',
+        '(pointerdown)': 'onPointerHover($event)',
         '(mouseleave)': 'insertGap.set(null)',
         '(document:mouseup)': 'dragOrigin = null',
     },
@@ -80,14 +87,30 @@ export class LivePreviewComponent {
     private readonly destroyRef = inject(DestroyRef);
     private readonly drags = inject(AttachmentDragService);
     private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    private readonly intake = inject(TrainingMaterials, { optional: true }) ? new MaterialIntake() : null;
+    private readonly materials = inject(TrainingMaterials, { optional: true });
+    private readonly intake = this.materials ? new MaterialIntake() : null;
     private readonly page = viewChild.required<ElementRef<HTMLElement>>('page');
+    private readonly slotProbe = viewChild.required<ElementRef<HTMLElement>>('slotProbe');
     private readonly previewWidth = inject(PreviewWidth);
     private readonly cards = inject(ATTACHMENT_CARDS);
 
-    protected readonly widthPercent = this.previewWidth.percent;
-    protected readonly widthBounds = { min: MIN_PREVIEW_WIDTH_PERCENT, max: MAX_PREVIEW_WIDTH_PERCENT };
+    protected readonly previewWidthPixels = this.previewWidth.width;
     protected readonly resizing = signal(false);
+
+    /** The narrowest the preview can be: the preview minimum, capped at the width of the editor. */
+    protected minimumPreviewWidth(): number {
+        return Math.min(MIN_PREVIEW_WIDTH, this.maximumPreviewWidth());
+    }
+
+    /** The widest the preview can be: the width of the editor. */
+    protected maximumPreviewWidth(): number {
+        return this.element.clientWidth;
+    }
+
+    /** The width the preview shows: the chosen width, or the page's own width before one is chosen. */
+    protected displayedPreviewWidth(): number {
+        return this.previewWidthPixels() ?? this.page().nativeElement.offsetWidth;
+    }
 
     readonly markdown = model.required<string>();
 
@@ -165,10 +188,17 @@ export class LivePreviewComponent {
         this.commitEdit(block, removeReference(this.markdown(), block, reference), `Removed ${reference.label || 'attachment'}`);
     }
 
-    /** Points one attachment reference at a stored file under a label and offers to point it back. */
+    /**
+     * Points one attachment reference at a stored file under a label and offers to point it back.
+     * The saved width carries over only to a file of the kind the reference pointed at before, and
+     * a label that is still the previous file's name becomes the new file's name.
+     */
     relink(block: MarkdownBlock, reference: MediaReference, material: AttachmentMetadata, label: string): void {
-        const keepsWidth = cardOfKind(this.cards, attachmentKindOf(material)).resizable === true;
-        this.commitEdit(block, relinkReference(this.markdown(), block, reference, material.hash, label, keepsWidth), `Linked to ${material.fileName}`);
+        const previous = this.materials?.materials().find(({ hash }) => hash === reference.hash);
+        const keepsKind = previous !== undefined && attachmentKindOf(previous) === attachmentKindOf(material);
+        const keepsWidth = keepsKind && cardOfKind(this.cards, attachmentKindOf(material)).resizable === true;
+        const relabelled = labelAfterRelink(previous?.fileName, material.fileName, label);
+        this.commitEdit(block, relinkReference(this.markdown(), block, reference, material.hash, relabelled, keepsWidth), `Linked to ${material.fileName}`);
     }
 
     relabel(block: MarkdownBlock, reference: MediaReference, label: string): void {
@@ -269,9 +299,43 @@ export class LivePreviewComponent {
         this.open(extended.length, extended.length, 'end');
     }
 
-    /** Shows the insert slot while the pointer rests at a media block's edge or between 2 media blocks. */
+    /**
+     * A press on empty page space ends editing when a block is open; otherwise it opens the nearest
+     * text block above the press, or focuses the nearest file block above it. With no block above,
+     * it acts as the end of the page does.
+     */
+    protected onWhitespaceMousedown(event: MouseEvent): void {
+        const target = event.target as Element;
+        const onWhitespace = target === event.currentTarget || target.classList.contains(TAIL_CLASS) || target.classList.contains(DETAILS_BODY_CLASS);
+        if (event.button !== 0 || !onWhitespace) {
+            return;
+        }
+        event.preventDefault();
+        if (this.session()) {
+            this.session.set(null);
+            return;
+        }
+        const above = Array.from(this.page().nativeElement.querySelectorAll<HTMLElement>(BLOCK_SELECTOR))
+            .filter((element) => {
+                const bounds = element.getBoundingClientRect();
+                return bounds.height > 0 && bounds.top < event.clientY;
+            })
+            .at(-1);
+        const block = above && markdownBlocksOf(this.markdown()).find((candidate) => candidate.start === Number(above.dataset['offset']));
+        if (!above || !block) {
+            this.onTailActivate(event);
+        } else if (above.classList.contains(MEDIA_BLOCK_CLASS)) {
+            this.focusEntry(block.start, 'last');
+        } else {
+            this.open(block.start, block.end, 'end');
+        }
+    }
+
+    /** Shows the insert slot while the pointer rests at a media block's edge or between 2 media blocks, and clears it over a card's own controls, while a button is held and during a card resize. */
     protected onPointerHover(event: MouseEvent): void {
-        this.insertGap.set(event.buttons === 0 ? this.insertGapAt(event.clientY) : null);
+        const overCardControls = event.target instanceof Element && event.target.closest(CARD_CONTROLS_SELECTOR) !== null;
+        const resizing = this.element.querySelector(RESIZING_SELECTOR) !== null;
+        this.insertGap.set(event.buttons === 0 && !overCardControls && !resizing ? this.insertGapAt(event.clientY) : null);
     }
 
     /** Puts an empty text block into the slot and opens it for typing; it stays when left empty. */
@@ -374,7 +438,7 @@ export class LivePreviewComponent {
     protected onHairlinePointerMove(event: PointerEvent): void {
         if (this.resizing()) {
             const bounds = this.element.getBoundingClientRect();
-            this.previewWidth.set(percentForPointer(event.clientX, bounds.left + bounds.width / 2, bounds.width));
+            this.previewWidth.set(Math.min(bounds.width, widthForPointer(event.clientX, bounds.left + bounds.width / 2)));
         }
     }
 
@@ -385,18 +449,15 @@ export class LivePreviewComponent {
         }
     }
 
-    /** Widens or narrows the preview by arrow keys, 5 percentage points a press. */
+    /** Widens or narrows the preview by arrow keys, by a fixed step a press, up to the editor's width. */
     protected onHairlineKeydown(event: KeyboardEvent, side: 'start' | 'end'): void {
         const outward = (event.key === 'ArrowRight') === (side === 'end');
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
-            this.previewWidth.set((this.widthPercent() ?? this.currentPercent()) + (outward ? 5 : -5));
+            const current = this.displayedPreviewWidth();
+            this.previewWidth.set(Math.min(this.maximumPreviewWidth(), current + (outward ? KEYBOARD_WIDTH_STEP : -KEYBOARD_WIDTH_STEP)));
             this.previewWidth.remember();
         }
-    }
-
-    private currentPercent(): number {
-        return (this.page().nativeElement.offsetWidth / this.element.clientWidth) * 100;
     }
 
     /** Grows the source editor over the neighbouring block when the keyboard selection runs past its edge. */
@@ -480,12 +541,14 @@ export class LivePreviewComponent {
 
     /**
      * Finds the gap, between top-level entries or at either end of the page, that holds no text
-     * block on either side and lies within reach of the pointer.
+     * block on either side and lies within reach of the pointer. The line of a gap below a media
+     * block keeps the slot clearance under it, or the middle of the gap when the next block is closer.
      */
     private insertGapAt(clientY: number): DropGap | null {
         const entries = Array.from(this.page().nativeElement.querySelectorAll<HTMLElement>(':scope > [data-offset]')).filter(
             (entry) => !entry.classList.contains(TAIL_CLASS),
         );
+        const clearance = this.slotProbe().nativeElement.offsetHeight;
         let nearest: { gap: DropGap; distance: number } | null = null;
         for (let index = 0; index <= entries.length; index++) {
             const above = entries[index - 1];
@@ -495,11 +558,14 @@ export class LivePreviewComponent {
             }
             const aboveEdge = above?.getBoundingClientRect().bottom ?? null;
             const belowEdge = below?.getBoundingClientRect().top ?? null;
-            const center = ((aboveEdge ?? belowEdge ?? 0) + (belowEdge ?? aboveEdge ?? 0)) / 2;
-            const reach = Math.max(INSERT_SLOT_REACH, ((belowEdge ?? center) - (aboveEdge ?? center)) / 2);
+            const aboveBottom = above ? above.offsetTop + above.offsetHeight : null;
+            const room = aboveBottom !== null && below ? (below.offsetTop - aboveBottom) / 2 : Infinity;
+            const lineDrop = Math.min(clearance, room);
+            const center = aboveEdge !== null ? aboveEdge + lineDrop : (belowEdge ?? 0);
+            const reach = Math.max(INSERT_SLOT_REACH, ...[aboveEdge, belowEdge].map((edge) => Math.abs((edge ?? center) - center)));
             const distance = Math.abs(clientY - center);
             if (distance <= reach && (!nearest || distance < nearest.distance)) {
-                const top = above && below ? (above.offsetTop + above.offsetHeight + below.offsetTop) / 2 : above ? above.offsetTop + above.offsetHeight : (below?.offsetTop ?? 0) / 2;
+                const top = aboveBottom !== null ? aboveBottom + lineDrop : (below?.offsetTop ?? 0) / 2;
                 nearest = { gap: { offset: below ? Number(below.dataset['offset']) : this.markdown().length, top }, distance };
             }
         }

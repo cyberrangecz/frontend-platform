@@ -14,7 +14,7 @@ import {
 } from '@sentinel/common/dynamic-env';
 import { SENTINEL_TABLE_CONFIG } from '@sentinel/components/config';
 import { TABLE_PAGE_SIZE_OPTIONS } from '@crczp/utils';
-import { AttachmentStoreEviction } from '@crczp/training-api';
+import { AttachmentStoreCleanup } from '@crczp/training-api';
 import { AppComponent } from './app/app.component';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import {
@@ -41,9 +41,11 @@ import {
     UserDTO,
 } from '@sentinel/auth';
 import { errorLogInterceptor } from './app/services/http-interceptors/error-log-interceptor';
+import { errorScopeInterceptor } from '@crczp/api-common';
 import {
     catchError,
     firstValueFrom,
+    lastValueFrom,
     Observable,
     retry,
     throwError,
@@ -167,6 +169,7 @@ SentinelBootstrapper.bootstrapApplication('assets/config.json', AppComponent, {
         provideHttpClient(withXhr(), 
             withInterceptorsFromDi(),
             withInterceptors([
+                errorScopeInterceptor,
                 tokenRefreshInterceptor,
                 loadingInterceptor,
                 errorLogInterceptor,
@@ -208,18 +211,26 @@ SentinelBootstrapper.bootstrapApplication('assets/config.json', AppComponent, {
             ),
         ),
         { provide: CACHE_CLAIM, useValue: cacheClaim },
-        provideAppInitializer(() => void inject(AttachmentStoreEviction)),
         provideAppInitializer(() => {
             const cache = inject(CacheService);
             const claim = inject(CACHE_CLAIM);
-            return withoutBlockingStartup(
-                claim.blocked.then((blocked) =>
-                    blocked
-                        ? undefined
-                        : firstValueFrom(cache.evictStaleInstances()),
+            const attachments = inject(AttachmentStoreCleanup);
+            return Promise.all([
+                withoutBlockingStartup(
+                    claim.blocked.then((blocked) =>
+                        blocked
+                            ? undefined
+                            : firstValueFrom(cache.evictStaleInstances()),
+                    ),
+                    'Event cache eviction',
                 ),
-                'Event cache eviction',
-            );
+                withoutBlockingStartup(
+                    lastValueFrom(attachments.deleteExpired(), {
+                        defaultValue: undefined,
+                    }),
+                    'Attachment cache clean-up',
+                ),
+            ]).then(() => undefined);
         }),
     ],
 }).catch((err) => console.error('Error bootstrapping application:', err));

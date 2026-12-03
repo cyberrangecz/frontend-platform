@@ -11,12 +11,13 @@ import {
 import { BehaviorSubject, EMPTY, from, Observable, of, Subject, timer } from 'rxjs';
 import { catchError, expand, filter, map, startWith, switchMap, tap } from 'rxjs/operators';
 import { OffsetPaginationEvent } from '@crczp/utils';
-import { ErrorHandlerService, LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
+import { LoadingTracker, NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
 import {
     CrczpOffsetElementsPaginatedService,
     OffsetPaginatedResource,
     QueryParam,
+    withErrorTitle,
 } from '@crczp/api-common';
 
 /**
@@ -36,7 +37,6 @@ export class AccessedTrainingRunService extends CrczpOffsetElementsPaginatedServ
     private trainingApi = inject(LinearRunApi);
     private router = inject(Router);
     private dialog = inject(MatDialog);
-    private errorHandler = inject(ErrorHandlerService);
     private notificationService = inject(NotificationService);
     private readonly loadingTracker = new LoadingTracker();
     private readonly config = inject(PortalConfig);
@@ -104,7 +104,11 @@ export class AccessedTrainingRunService extends CrczpOffsetElementsPaginatedServ
             .afterClosed()
             .pipe(
                 filter((result) => result === SentinelDialogResultEnum.CONFIRMED),
-                switchMap(() => this.trainingApi.removeOwnSandbox(sandbox.id)),
+                switchMap(() =>
+                    this.trainingApi
+                        .removeOwnSandbox(sandbox.id)
+                        .pipe(withErrorTitle('Removing sandbox')),
+                ),
                 tap({
                     next: () => {
                         this.notificationService.emit(
@@ -113,8 +117,6 @@ export class AccessedTrainingRunService extends CrczpOffsetElementsPaginatedServ
                         );
                         this.refreshOwnSandboxes();
                     },
-                    error: (err) =>
-                        this.errorHandler.emitAPIError(err, 'Removing sandbox'),
                 }),
             );
     }
@@ -132,15 +134,12 @@ export class AccessedTrainingRunService extends CrczpOffsetElementsPaginatedServ
         const filters = filter ? [new QueryParam('title', filter)] : [];
         return this.loadingTracker.trackRequest(() =>
             this.trainingApi.getAccessed(pagination, filters).pipe(
+                withErrorTitle('Fetching training runs'),
                 tap(
                     (runs) => {
                         this.resourceSubject$.next(runs);
                     },
-                    (err) => {
-                        this.errorHandler.emitAPIError(
-                            err,
-                            'Fetching training runs',
-                        );
+                    () => {
                         this.hasErrorSubject$.next(true);
                     },
                 ),

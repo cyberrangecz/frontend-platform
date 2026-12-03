@@ -1,8 +1,21 @@
-import { AccessTrainingRunInfo, TrainingLevel } from '@crczp/training-model';
+import { AccessTrainingRunInfo, SandboxWaitReasonEnum, TrainingLevel } from '@crczp/training-model';
 import { AbstractLevelDTOLevelTypeEnum } from '../../dto/level/abstract-level-dto';
-import { AccessTrainingRunDTO } from '../../dto/training-run/access-training-run-dto';
+import {
+    AccessTrainingRunDTO,
+    SandboxAccessStateDTO,
+} from '../../dto/training-run/access-training-run-dto';
 import { LevelMapper } from '../level/level-mapper';
 import { TraineeSandboxMapper } from './trainee-sandbox-mapper';
+
+const SANDBOX_WAIT_REASONS: Record<SandboxAccessStateDTO, SandboxWaitReasonEnum> = {
+    READY: SandboxWaitReasonEnum.PREPARING,
+    PREPARING: SandboxWaitReasonEnum.PREPARING,
+    FAILED: SandboxWaitReasonEnum.FAILED,
+    REMOVING: SandboxWaitReasonEnum.REMOVING,
+    MISSING: SandboxWaitReasonEnum.MISSING,
+    REPLACED: SandboxWaitReasonEnum.REPLACED,
+    BLOCKED: SandboxWaitReasonEnum.BLOCKED,
+};
 
 export class AccessLinearRunMapper {
     static fromDTO(dto: AccessTrainingRunDTO): AccessTrainingRunInfo {
@@ -14,12 +27,20 @@ export class AccessLinearRunMapper {
         result.managed = dto.managed;
         result.sandboxInstanceId = dto.sandbox_instance_ref_id;
         result.sandboxDefinitionId = dto.sandbox_definition_id;
+        if (dto.run_completed) {
+            result.runCompleted = true;
+            return result;
+        }
         if (!dto.abstract_level_dto) {
             result.waitingForSandbox = true;
-            result.allowAllocate = dto.allow_allocate ?? true;
-            result.ownSandboxes = TraineeSandboxMapper.fromDTOs(
-                dto.active_sandboxes,
-            );
+            result.sandboxWaitReason =
+                SANDBOX_WAIT_REASONS[dto.sandbox_state] ??
+                SandboxWaitReasonEnum.PREPARING;
+            if (dto.blocking_sandbox) {
+                result.blockingSandbox = TraineeSandboxMapper.fromDTO(
+                    dto.blocking_sandbox,
+                );
+            }
             return result;
         }
 

@@ -23,7 +23,7 @@ const BASE_TEST_CONFIG = PortalConfig.schema().parse({
     caching: {
         eventCacheTtl: '7d',
         eventCacheMaxSize: '500MB',
-        entityCacheTtl: '30m',
+        entityCacheTtl: '3m',
     },
     basePaths: {
         linearTraining: 'http://localhost/api',

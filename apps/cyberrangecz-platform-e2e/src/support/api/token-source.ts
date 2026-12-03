@@ -1,10 +1,16 @@
 import type { APIResponse } from '@playwright/test';
 import { environment } from '../environment';
-import { readStorageState, rereadStorageState, saveStorageState, storedValue, withFileLock } from '../state-files';
+import {
+    readStorageState,
+    rereadStorageState,
+    saveStorageState,
+    storedValue,
+    withFileLock,
+} from '../state-files';
 import { withTokens } from '../storage-state-tokens';
 import { requestContext } from './request-context';
 
-/** How long before expiry a token counts as expired. */
+/** How long before expiry a token counts as expired unless a caller asks for a longer remaining validity. */
 export const TOKEN_EXPIRY_MARGIN_MILLISECONDS = 30_000;
 
 let tokenEndpointPromise: Promise<string> | undefined;
@@ -38,11 +44,15 @@ export interface TokenSet {
     idTokenClaimsJson: string;
 }
 
-/** Whether every given expiry lies beyond the expiry margin; an undefined expiry never does. */
-export function expiresLater(...expiries: (number | undefined)[]): boolean {
+/** Whether every given expiry lies beyond the margin from now; an undefined expiry never does. */
+export function expiresLater(
+    expiries: (number | undefined)[],
+    marginMilliseconds = TOKEN_EXPIRY_MARGIN_MILLISECONDS,
+): boolean {
     return expiries.every(
         (expiresAt) =>
-            expiresAt !== undefined && expiresAt - TOKEN_EXPIRY_MARGIN_MILLISECONDS > Date.now(),
+            expiresAt !== undefined &&
+            expiresAt - marginMilliseconds > Date.now(),
     );
 }
 
@@ -58,15 +68,21 @@ function decodeToken(token: string | undefined, name: string): DecodedToken {
     if (!token) {
         throw new Error(`Token refresh answered no ${name}`);
     }
-    const json = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8');
+    const json = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString(
+        'utf8',
+    );
     let claims: { iat?: unknown; exp?: unknown } | null;
     try {
         claims = JSON.parse(json) as { iat?: unknown; exp?: unknown } | null;
     } catch (cause) {
-        throw new Error(`Token refresh answered a malformed ${name}`, { cause });
+        throw new Error(`Token refresh answered a malformed ${name}`, {
+            cause,
+        });
     }
     if (typeof claims?.iat !== 'number' || typeof claims.exp !== 'number') {
-        throw new Error(`Token refresh answered a ${name} without numeric iat and exp claims`);
+        throw new Error(
+            `Token refresh answered a ${name} without numeric iat and exp claims`,
+        );
     }
     return {
         token,
@@ -94,7 +110,11 @@ export interface TokenStore {
 /** The issue instant of a refresh token in epoch seconds, 0 when it is not a JWT with a numeric `iat` claim. */
 function refreshTokenIssuedAt(token: string): number {
     try {
-        const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+        const claims = JSON.parse(
+            Buffer.from(token.split('.')[1] ?? '', 'base64url').toString(
+                'utf8',
+            ),
+        ) as {
             iat?: unknown;
         } | null;
         return typeof claims?.iat === 'number' ? claims.iat : 0;
@@ -112,7 +132,10 @@ async function refusesEndedSession(response: APIResponse): Promise<boolean> {
         return false;
     }
     try {
-        return ((await response.json()) as { error?: unknown }).error === 'invalid_grant';
+        return (
+            ((await response.json()) as { error?: unknown }).error ===
+            'invalid_grant'
+        );
     } catch {
         return false;
     }
@@ -135,17 +158,22 @@ export class RefreshTokenSource {
         private readonly renewSession?: SessionRenewal,
     ) {}
 
-    /** The latest access token, exchanged again when the held one is close to expiry. */
-    async accessToken(): Promise<string> {
+    /** The latest access token, exchanged again when the held one expires within the margin. */
+    async accessToken(marginMilliseconds?: number): Promise<string> {
         return (
-            await this.latest((held) => expiresLater(held.accessTokenExpiresAt))
+            await this.latest((held) =>
+                expiresLater([held.accessTokenExpiresAt], marginMilliseconds),
+            )
         ).accessToken;
     }
 
-    /** The latest tokens, exchanged again when the held access or id token is close to expiry. */
-    tokens(): Promise<TokenSet> {
+    /** The latest tokens, exchanged again when the held access or id token expires within the margin. */
+    tokens(marginMilliseconds?: number): Promise<TokenSet> {
         return this.latest((held) =>
-            expiresLater(held.accessTokenExpiresAt, held.idTokenExpiresAt),
+            expiresLater(
+                [held.accessTokenExpiresAt, held.idTokenExpiresAt],
+                marginMilliseconds,
+            ),
         );
     }
 
@@ -161,7 +189,11 @@ export class RefreshTokenSource {
 
     private adoptNewerSavedRefreshToken(): void {
         const saved = this.store?.savedRefreshToken();
-        if (saved && refreshTokenIssuedAt(saved) > refreshTokenIssuedAt(this.refreshToken)) {
+        if (
+            saved &&
+            refreshTokenIssuedAt(saved) >
+                refreshTokenIssuedAt(this.refreshToken)
+        ) {
             this.refreshToken = saved;
         }
     }
@@ -217,21 +249,36 @@ export class RefreshTokenSource {
      * origin; every exchange saves its tokens into that storage state file. Without a session
      * renewal, a refresh token whose session has ended stays refused.
      */
-    static fromStorageState(path: string, renewSession?: SessionRenewal): RefreshTokenSource {
-        const refreshToken = storedValue(readStorageState(path), 'refresh_token');
+    static fromStorageState(
+        path: string,
+        renewSession?: SessionRenewal,
+    ): RefreshTokenSource {
+        const refreshToken = storedValue(
+            readStorageState(path),
+            'refresh_token',
+        );
         if (!refreshToken) {
             throw new Error(`Storage state ${path} holds no refresh_token`);
         }
-        return new RefreshTokenSource(refreshToken, {
-            savedRefreshToken: () => storedValue(rereadStorageState(path), 'refresh_token'),
-            save: (tokens) =>
-                withFileLock(path, () => {
-                    const state = rereadStorageState(path);
-                    const saved = storedValue(state, 'refresh_token');
-                    if (!saved || refreshTokenIssuedAt(saved) <= refreshTokenIssuedAt(tokens.refreshToken)) {
-                        saveStorageState(path, withTokens(state, tokens));
-                    }
-                }),
-        }, renewSession);
+        return new RefreshTokenSource(
+            refreshToken,
+            {
+                savedRefreshToken: () =>
+                    storedValue(rereadStorageState(path), 'refresh_token'),
+                save: (tokens) =>
+                    withFileLock(path, () => {
+                        const state = rereadStorageState(path);
+                        const saved = storedValue(state, 'refresh_token');
+                        if (
+                            !saved ||
+                            refreshTokenIssuedAt(saved) <=
+                                refreshTokenIssuedAt(tokens.refreshToken)
+                        ) {
+                            saveStorageState(path, withTokens(state, tokens));
+                        }
+                    }),
+            },
+            renewSession,
+        );
     }
 }

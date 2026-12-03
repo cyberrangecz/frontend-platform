@@ -20,7 +20,7 @@ import { SandboxAllocationUnit, SandboxInstance } from '@crczp/sandbox-model';
 import { defer, EMPTY, firstValueFrom, from, Observable, of } from 'rxjs';
 import { catchError, filter, map, shareReplay, switchMap, tap } from 'rxjs/operators';
 import { SandboxAllocationUnitsService } from '../sandbox-allocation-unit/sandbox-allocation-units.service';
-import { ErrorHandlerService, NotificationService, PortalConfig } from '@crczp/utils';
+import { NotificationService, PortalConfig } from '@crczp/utils';
 import { Routing } from '@crczp/routing-commons';
 import { OffsetPaginatedElementsPollingService } from '@sentinel/common';
 import {
@@ -29,7 +29,7 @@ import {
 import {
     AllocateVariableSandboxesDialogComponent
 } from '../../../components/allocate-variable-sandboxes/allocate-variable-sandboxes-dialog.component';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 import { AbstractSandbox } from '../../../model/abstract-sandbox';
 import { summarizeRequestCancellation } from '../../../model/allocation-cancellation';
 
@@ -37,6 +37,10 @@ type AllocationUnitsPage = OffsetPaginatedResource<SandboxAllocationUnit>;
 
 /** Status the sandbox service answers with while a sandbox's VPN access is not yet provisioned. */
 const VPN_NOT_PROVISIONED_STATUS = 425;
+
+/** States what the next trainee finds in a sandbox that has just been unlocked. */
+const UNLOCK_CONSEQUENCE =
+    ' The next trainee who receives it gets it exactly as it was left, with its files and shell history. Delete it instead to hand out a clean sandbox.';
 
 /**
  * Basic implementation of a layer between a component and an API service.
@@ -70,7 +74,6 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
     private router = inject(Router);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
     private lastPoolId: number;
 
     constructor() {
@@ -90,11 +93,12 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
     ): Observable<OffsetPaginatedResource<SandboxInstance>> {
         this.onManualResourceRefresh(pagination, poolId);
         return this.sandboxApi.getSandboxes(poolId, pagination).pipe(
+            withErrorTitle('Fetching sandbox instances'),
             tap(
                 (paginatedInstances) => {
                     this.resourceSubject$.next(paginatedInstances);
                 },
-                (err) => this.onGetAllError(err),
+                () => this.onGetAllError(),
             ),
         );
     }
@@ -189,7 +193,11 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
      * @param allocationUnitId a sandbox instance to be unlocked represented by its id
      */
     unlock(allocationUnitId: number): Observable<AllocationUnitsPage> {
-        return this.displayConfirmationDialog(allocationUnitId, 'Unlock').pipe(
+        return this.displayConfirmationDialog(
+            allocationUnitId,
+            'Unlock',
+            UNLOCK_CONSEQUENCE,
+        ).pipe(
             switchMap((result) =>
                 result === SentinelDialogResultEnum.CONFIRMED
                     ? this.callApiToUnlock(allocationUnitId)
@@ -219,11 +227,8 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
      */
     downloadUserSshAccess(sandboxUuid: string): Observable<boolean> {
         const download$ = this.sandboxApi.getUserSshAccess(sandboxUuid).pipe(
-            catchError((err) => {
-                this.errorHandler.emitAPIError(
-                    err,
-                    `User SSH Access for sandbox: ${sandboxUuid}`,
-                );
+            withErrorTitle(`User SSH Access for sandbox: ${sandboxUuid}`),
+            catchError(() => {
                 return EMPTY;
             }),
             shareReplay(1),
@@ -244,6 +249,7 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
      */
     copyVpnCommand(sandboxUuid: string): Observable<boolean> {
         const command$ = this.sandboxApi.getSandboxVpnCommand(sandboxUuid).pipe(
+            withErrorTitle(`VPN command for sandbox: ${sandboxUuid}`),
             map((vpnCommand) => vpnCommand.command),
             shareReplay(1),
         );
@@ -265,11 +271,6 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
                         'warning',
                         'VPN access is still being provisioned',
                         [`Sandbox ${sandboxUuid}`],
-                    );
-                } else {
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `VPN command for sandbox: ${sandboxUuid}`,
                     );
                 }
                 return EMPTY;
@@ -415,7 +416,13 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
         ).pipe(
             switchMap((result) =>
                 result === SentinelDialogResultEnum.CONFIRMED
-                    ? this.allocationRequestsApi.cancel(requestId)
+                    ? this.allocationRequestsApi
+                          .cancel(requestId)
+                          .pipe(
+                              withErrorTitle(
+                                  `Cancelling allocation request ${requestId}`,
+                              ),
+                          )
                     : EMPTY,
             ),
             tap({
@@ -427,11 +434,6 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
                     );
                     this.notificationService.emit(summary.type, summary.title);
                 },
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Cancelling allocation request ${requestId}`,
-                    ),
             }),
         );
         return this.allocationUnitsService.trackDeletion(() =>
@@ -474,16 +476,12 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
         allocationUnit: SandboxAllocationUnit,
     ): Observable<SandboxAllocationUnit> {
         return this.sandboxAllocationUnitsApi.update(allocationUnit).pipe(
+            withErrorTitle(`Updating comment for sandbox ${allocationUnit.id}`),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Comment for sandbox ${allocationUnit.id} was updated`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        `Updating comment for sandbox ${allocationUnit.id}`,
                     ),
             ),
         );
@@ -502,8 +500,9 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
     > {
         this.hasErrorSubject$.next(false);
         return this.sandboxApi
-            .getSandboxes(this.lastPoolId, this.lastPagination)
-            .pipe(tap({ error: (err) => this.onGetAllError(err) }));
+            .getSandboxes(this.lastPoolId, this.lastPagination, true)
+            .pipe(
+                withErrorTitle('Fetching sandbox instances'),tap({ error: () => this.onGetAllError() }));
     }
 
     private navigateToAllocation(
@@ -540,16 +539,23 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
         return dialogRef.afterClosed();
     }
 
+    /**
+     * Asks the organiser to confirm an action on a sandbox.
+     * @param id the sandbox the action applies to
+     * @param action the action, which also labels the confirm button
+     * @param consequence text appended to the question, stating what the action leads to
+     */
     private displayConfirmationDialog(
         id: number | string,
         action: string,
+        consequence = '',
     ): Observable<SentinelDialogResultEnum> {
         const dialogRef = this.dialog.open(
             SentinelConfirmationDialogComponent,
             {
                 data: new SentinelConfirmationDialogConfig(
                     `${action} sandbox`,
-                    `Do you want to ${action.toLowerCase()} sandbox ${id}?`,
+                    `Do you want to ${action.toLowerCase()} sandbox ${id}?${consequence}`,
                     'Cancel',
                     action,
                 ),
@@ -612,18 +618,16 @@ export class SandboxInstanceService extends OffsetPaginatedElementsPollingServic
         poolId?: number,
     ): Observable<AllocationUnitsPage> {
         return request$.pipe(
+            withErrorTitle(failureContext),
             tap({
                 next: () =>
                     this.notificationService.emit('success', successMessage),
-                error: (err) =>
-                    this.errorHandler.emitAPIError(err, failureContext),
             }),
             switchMap(() => this.allocationUnitsService.refresh(poolId)),
         );
     }
 
-    private onGetAllError(err: HttpErrorResponse) {
-        this.errorHandler.emitAPIError(err, 'Fetching sandbox instances');
+    private onGetAllError() {
         this.hasErrorSubject$.next(true);
     }
 }

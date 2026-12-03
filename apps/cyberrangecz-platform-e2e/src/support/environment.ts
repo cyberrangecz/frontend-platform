@@ -28,6 +28,8 @@ export const environment = {
     sessionKeepAliveMinutes: Number(process.env['E2E_SESSION_KEEP_ALIVE_MINUTES'] || 4),
     /** Longest wait for one sandbox build or cleanup in the sandbox maintenance and trainee allocation specs. */
     sandboxBuildTimeoutMilliseconds: Number(process.env['E2E_SANDBOX_BUILD_TIMEOUT_MINUTES'] || 20) * 60_000,
+    /** RAM one sandbox of the shared sandbox definition takes in the cloud quota, in the unit the quota counts RAM in. */
+    sandboxRam: Number(process.env['E2E_SANDBOX_RAM'] || 10.25),
     get issuer() {
         return requiredVariable('E2E_ISSUER');
     },

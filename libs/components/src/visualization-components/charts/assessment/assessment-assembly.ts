@@ -10,6 +10,7 @@ import {
     EventAnswer
 } from '@crczp/training-model';
 import { Utils } from '@crczp/utils';
+import { formatTraineeDisplayName } from '../shared/trainee/trainee-display-name';
 import { emiAnswerLabel } from './answer-highlight';
 import {
     AnswerDistribution,
@@ -132,6 +133,7 @@ function buildRoster(
             runId,
             userId,
             name: user?.name ?? user?.login ?? String(userId),
+            displayName: formatTraineeDisplayName(user) ?? user?.login ?? String(userId),
             login: user?.login ?? '',
             email: user?.mail ?? '',
             picture: user?.picture ?? '',

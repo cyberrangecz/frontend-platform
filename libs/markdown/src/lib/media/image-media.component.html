@@ -1,8 +1,4 @@
 @let stored = metadata();
-<button #downloadButtonProbe class="image-download-probe" mat-flat-button type="button" inert>
-    <mat-icon aria-hidden="true">download</mat-icon>
-    <span>Download</span>
-</button>
 <div
     class="image-frame"
     [class.image-frame--unsized]="!shownWidth()"
@@ -23,20 +19,10 @@
             (load)="pictureLoaded(picture)"
         />
     }
-    @if (download.state() === 'idle') {
-        <button class="image-download" mat-flat-button type="button">
-            <mat-icon aria-hidden="true">download</mat-icon>
-            <span class="image-download-label">Download</span>
-            <span class="image-download-size"> {{ stored.size | crczpByteSize }}</span>
-        </button>
-    }
     @switch (download.state()) {
         @case ('error') {
-            <div class="image-error" role="alert">
-                <mat-icon class="image-error-icon" aria-hidden="true">broken_image</mat-icon>
-                <span>Could not load {{ stored.fileName }}.</span>
-                <button mat-stroked-button type="button" (click)="download.retry()">Retry</button>
-            </div>
+            <span class="image-error" role="alert">Could not load {{ stored.fileName }}.</span>
+            <crczp-retry-button class="image-retry" [fileName]="stored.fileName" (retry)="download.retry()" />
         }
         @case ('loading') {
             <span class="image-busy">

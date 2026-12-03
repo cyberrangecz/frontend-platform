@@ -24,7 +24,7 @@
 
         <!-- CONTENT filed -->
         <h3>Content</h3>
-        <crczp-markdown-editor formControlName="content" />
+        <crczp-markdown-editor formControlName="content" viewportSized />
         @if (content.hasError('whitespace')) {
             <mat-error>Content cannot be empty</mat-error>
         }

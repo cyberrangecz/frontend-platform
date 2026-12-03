@@ -5,9 +5,6 @@ import { CsvColumn } from '@crczp/components';
 /** Timestamp pattern used for the absolute run start and end columns. */
 const TIMESTAMP_PATTERN = 'yyyy-MM-dd HH:mm:ss';
 
-/** Leading characters that make a spreadsheet read a text cell as a formula. */
-const FORMULA_LEAD_CHARACTERS = ['=', '+', '-', '@', '\t', '\r'];
-
 /**
  * Placeholder for a level the run never completed, distinguishing it from a level
  * completed with every point lost.
@@ -19,19 +16,6 @@ const UNATTEMPTED_LEVEL_CELL = '-';
  * identity, timing, total and activity columns they sit between.
  */
 const LEVEL_COLUMN_PREFIX = 'Lvl: ';
-
-/**
- * Neutralizes a text cell that a spreadsheet would evaluate as a formula by prefixing
- * an apostrophe, so text carried in from a trainee profile or a level name is shown
- * literally. Applied to the text cells only; numeric cells are emitted unchanged and
- * keep their sign.
- *
- * @param value  Text destined for a CSV cell.
- * @returns The value, prefixed when it opens with a formula-triggering character.
- */
-function neutralizeFormula(value: string): string {
-    return FORMULA_LEAD_CHARACTERS.includes(value.charAt(0)) ? `'${value}` : value;
-}
 
 /**
  * Builds the export's column definitions in output order: trainee identity and run
@@ -46,9 +30,9 @@ export function scoreExportColumns(
 ): readonly CsvColumn<ParticipantScoreRow>[] {
     return [
         { header: 'Rank', value: (row) => row.rank },
-        { header: 'Login', value: (row) => neutralizeFormula(row.login) },
-        { header: 'Name', value: (row) => neutralizeFormula(row.name) },
-        { header: 'Mail', value: (row) => neutralizeFormula(row.mail) },
+        { header: 'Login', value: (row) => row.login },
+        { header: 'Name', value: (row) => row.name },
+        { header: 'Mail', value: (row) => row.mail },
         { header: 'State', value: (row) => (row.finished ? 'Finished' : 'Running') },
         { header: 'Time started', value: (row) => format(row.startedAt, TIMESTAMP_PATTERN) },
         {
@@ -58,7 +42,7 @@ export function scoreExportColumns(
         { header: 'Duration [s]', value: (row) => row.durationSeconds },
         ...scoredLevels.map(
             (level): CsvColumn<ParticipantScoreRow> => ({
-                header: neutralizeFormula(`${LEVEL_COLUMN_PREFIX}${level.title}`),
+                header: `${LEVEL_COLUMN_PREFIX}${level.title}`,
                 value: (row) => row.scoreByLevelId.get(level.id) ?? UNATTEMPTED_LEVEL_CELL,
             }),
         ),

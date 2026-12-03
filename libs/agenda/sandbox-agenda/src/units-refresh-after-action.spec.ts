@@ -118,7 +118,7 @@ describe('Refreshing the units after an action', () => {
 
         await firstValueFrom(service.refresh());
 
-        expect(getUnits).toHaveBeenCalledWith(7, thirdPage);
+        expect(getUnits).toHaveBeenCalledWith(7, thirdPage, false);
     });
 });
 

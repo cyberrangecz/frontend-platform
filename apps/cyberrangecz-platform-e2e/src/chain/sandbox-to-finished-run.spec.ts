@@ -1,3 +1,4 @@
+import { awaitRamHeadroom } from '../support/cloud-usage';
 import { expect, test } from '../support/fixtures';
 import { checkpointCharts, ownRunChartShows } from '../support/pages/review/chart-expectations';
 import { expectedResultOf } from '../support/pages/review/expected-results';
@@ -5,9 +6,10 @@ import { describeTopology, type TopologyPayload } from '../support/pages/sandbox
 import { RunOverviewPage } from '../support/pages/run/run-overview-page';
 import { TraineeRunPage } from '../support/pages/run/trainee-run-page';
 import { AllocateDialog, waitForAllocationResponse } from '../support/pages/pool/allocate-dialog';
-import { type AllocationUnitRecord, keepOrRemoveAllocationUnit } from '../support/pages/pool/pool-data';
+import { type AllocationUnitRecord, keepOrRemoveAllocationUnit, readFailedStageLog } from '../support/pages/pool/pool-data';
 import { PoolDetailPage } from '../support/pages/pool/pool-detail-page';
 import { ATTACHMENTS } from '../support/scenario/attachment-fixtures';
+import { storedAttachments } from '../support/attachment-store';
 import {
     SHARED_TRAINING_ANSWERS,
     SHARED_TRAINING_HINTS,
@@ -15,8 +17,16 @@ import {
     SHARED_TRAINING_LEVEL_TITLES,
     SHARED_TRAINING_LEVELS,
 } from '../support/scenario/shared-training-loader';
+import { awaitAnswerSlot } from '../support/scenario/answer-pacing';
+import { readSandboxAccess } from '../support/runtime-configuration';
 import { TRAINEE_PLAYS, WRONG_FLAG, WRONG_PASSKEY } from '../support/scenario/trainee-plays';
-import { findChainRecordOfPool, updateChainRecord, writeChainRecord } from '../support/shared-fixture';
+import {
+    clearChainFailure,
+    findChainRecordOfPool,
+    markChainFailed,
+    updateChainRecord,
+    writeChainRecord,
+} from '../support/shared-fixture';
 import { waitForNotification, waitForPageReady } from '../support/ui';
 
 const INCORRECT_ANSWER_LIMIT = 5;
@@ -27,6 +37,12 @@ test.describe.serial('sandbox chain to a finished training run', () => {
     let allocationUnitId: number;
     let trainingRunId: number;
 
+    test.afterEach(({ browserKey, shared }, testInfo) => {
+        if (testInfo.status !== testInfo.expectedStatus) {
+            markChainFailed(browserKey, shared.pool.id);
+        }
+    });
+
     test('allocates one sandbox in the shared pool through the allocate dialog', async ({
         openAs,
         apiAs,
@@ -34,13 +50,21 @@ test.describe.serial('sandbox chain to a finished training run', () => {
         browserKey,
         checkpoint,
     }) => {
+        clearChainFailure(browserKey);
+        const sandboxApi = apiAs('sandboxOrganizer').sandbox;
         const earlierAttempt = findChainRecordOfPool(browserKey, shared.pool.id);
         if (
             earlierAttempt &&
             (await keepOrRemoveAllocationUnit(
-                apiAs('sandboxOrganizer').sandbox,
+                sandboxApi,
                 shared.pool.id,
                 earlierAttempt.allocationUnitId,
+                async (failedUnit) => {
+                    await test.info().attach(`build log of allocation unit ${failedUnit.id}`, {
+                        body: await readFailedStageLog(sandboxApi, failedUnit),
+                        contentType: 'text/plain',
+                    });
+                },
             ))
         ) {
             allocationUnitId = earlierAttempt.allocationUnitId;
@@ -62,30 +86,53 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             /sandboxes$/i.test((await allocateControl.innerText()).trim());
 
         if (await offersCount()) {
-            const cancelledDialog = await AllocateDialog.openFrom(page, allocateControl);
-            await checkpoint(page, 'allocate dialog open');
-            await cancelledDialog.cancelButton.click();
-            await expect(cancelledDialog.root).toBeHidden();
+            const allocationRequests = new RegExp(`/pools/${shared.pool.id}/sandbox-allocation-units`);
+            let allocationBlocked!: (opened: false) => void;
+            const allocationWasBlocked = new Promise<false>((resolve) => (allocationBlocked = resolve));
+            await page.route(allocationRequests, async (route) => {
+                if (route.request().method() !== 'POST') {
+                    return route.fallback();
+                }
+                allocationBlocked(false);
+                await route.abort();
+            });
+            const cancelledDialog = new AllocateDialog(page);
+            await allocateControl.click();
+            const opened = await Promise.race([
+                cancelledDialog.root.waitFor().then(() => true, () => false),
+                allocationWasBlocked,
+            ]);
+            await page.unroute(allocationRequests);
+            if (opened) {
+                await checkpoint(page, 'allocate dialog open');
+                await cancelledDialog.cancelButton.click();
+                await expect(cancelledDialog.root).toBeHidden();
+            }
         }
 
+        await awaitRamHeadroom(sandboxApi);
         const allocationResponse = waitForAllocationResponse(page, shared.pool.id);
-        const sendsCount = await offersCount();
         await allocateControl.click();
-        if (sendsCount) {
-            const dialog = new AllocateDialog(page);
+        const dialog = new AllocateDialog(page);
+        const dialogOpened = await Promise.race([
+            dialog.root.waitFor().then(() => true, () => false),
+            allocationResponse.then(() => false),
+        ]);
+        if (dialogOpened) {
             await dialog.sizeInput.fill('1');
             await expect(dialog.sizeInput).toHaveValue('1');
             await dialog.allocateButton.click();
         }
         const response = await allocationResponse;
-        expect(response.status()).toBe(201);
-        if (sendsCount) {
+        const units = response.ok() ? ((await response.json()) as AllocationUnitRecord[]) : [];
+        if (units[0]) {
+            allocationUnitId = units[0].id;
+            writeChainRecord(browserKey, { poolId: shared.pool.id, allocationUnitId });
+        }
+        expect(response.status(), `allocation answer: ${await response.text()}`).toBe(201);
+        if (dialogOpened) {
             expect(new URL(response.request().url()).searchParams.get('count')).toBe('1');
         }
-        const units = (await response.json()) as AllocationUnitRecord[];
-        expect(units[0], 'an allocation unit created').toBeDefined();
-        allocationUnitId = units[0]!.id;
-        writeChainRecord(browserKey, { poolId: shared.pool.id, allocationUnitId });
         expect(units, 'exactly one allocation unit created').toHaveLength(1);
 
         await waitForNotification(page, /Allocation of (specified sandboxes of )?pool \d+/);
@@ -200,14 +247,6 @@ test.describe.serial('sandbox chain to a finished training run', () => {
         const play = TRAINEE_PLAYS[browserKey];
         const answers = SHARED_TRAINING_ANSWERS;
         const page = await openAs('chainTrainee');
-        await page.route('**/config.json', async (route) => {
-            const response = await route.fetch();
-            const config = await response.json();
-            await route.fulfill({
-                response,
-                json: { ...config, attachments: { ...config.attachments, autoDownloadMaxSize: '1B' } },
-            });
-        });
 
         await test.step('resumes the run from the overview', async () => {
             const overview = new RunOverviewPage(page);
@@ -225,8 +264,6 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[0]!);
             await expect(run.markdown).toContainText('This training is played by the e2e suite.');
             await expect(run.topologyToggle).toHaveCount(0);
-            await expect(run.imageCard).toHaveAttribute('data-state', 'idle');
-            await run.imageCard.getByRole('button', { name: /download/i }).click();
             await expect(run.attachmentImage).toBeVisible();
             await expect
                 .poll(() => run.attachmentImage.evaluate((image: HTMLImageElement) => image.naturalWidth))
@@ -234,12 +271,16 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await expect(run.audioCard.getByRole('button', { name: /play/i })).toBeVisible();
             await expect(run.audioCard.getByRole('slider', { name: 'Seek' })).toBeVisible();
             await expect(run.videoCard).toBeVisible();
-            await run.videoCard.getByRole('button', { name: `Download and play ${ATTACHMENTS.video.fileName}` }).click();
             await expect(run.videoCard).toHaveAttribute('data-state', /^(ready|playing)$/);
             await expect(run.textCard).toContainText(ATTACHMENTS.text.fileName);
-            await expect(run.textCard).toHaveAttribute('data-state', 'waiting');
-            await run.textCard.getByRole('button', { name: 'Load preview' }).click();
             await expect(run.textCard).toContainText('mode: attachment');
+            await expect
+                .poll(async () =>
+                    (await storedAttachments(page))
+                        .filter((record) => record.runId === trainingRunId)
+                        .map(({ kind, hash }) => `${kind}/${hash}`),
+                )
+                .toContain(`file/${ATTACHMENTS.image.hash}`);
             await checkpoint(page, 'info level');
             await run.button('Next').click();
         });
@@ -265,11 +306,15 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await run.topologyToggle.click();
             await expect(run.topologyToggle.locator('mat-icon')).toHaveText('chevron_right');
 
-            const sshConfigResponse = page.waitForResponse((response) =>
-                response.url().includes('/user-ssh-access'),
-            );
-            await run.sshConfigButton.click();
-            expect((await sshConfigResponse).status()).toBe(200);
+            if ((await readSandboxAccess(page)).sshConfig) {
+                const sshConfigResponse = page.waitForResponse((response) =>
+                    response.url().includes('/user-ssh-access'),
+                );
+                await run.sshConfigButton.click();
+                expect((await sshConfigResponse).status()).toBe(200);
+            } else {
+                await expect(run.sshConfigButton).toHaveCount(0);
+            }
 
             await run.submitAnswerWithEnter(WRONG_PASSKEY);
             await waitForNotification(page, 'Incorrect passkey');
@@ -278,6 +323,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await waitForNotification(page, 'You have already tried this answer.');
             await checkpoint(page, 'wrong passkey rejected');
 
+            await awaitAnswerSlot(page, 2);
             await run.submitAnswer(answers.accessPasskey);
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[2]!);
         });
@@ -325,6 +371,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             }
             await checkpoint(page, 'first training level answered wrongly');
 
+            await awaitAnswerSlot(page, 3);
             await run.submitAnswer(answers.firstFlag);
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[3]!);
         });
@@ -362,6 +409,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
                 await expect(run.revealSolutionButton).toBeEnabled();
             }
 
+            await awaitAnswerSlot(page, 4);
             await run.submitAnswer(answers.secondFlag);
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[4]!);
         });
@@ -381,6 +429,7 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             updateChainRecord(browserKey, { variantAnswer });
             await checkpoint(page, 'variant level solution revealed');
 
+            await awaitAnswerSlot(page, 5);
             await run.submitAnswer(variantAnswer);
             await expect(run.levelTitle).toHaveText(SHARED_TRAINING_LEVEL_ORDER[5]!);
         });
@@ -414,6 +463,12 @@ test.describe.serial('sandbox chain to a finished training run', () => {
             await waitForPageReady(page);
             await checkpoint(page, 'results page');
             await checkpointCharts(page, checkpoint, ownRunChartShows(expectedResultOf(browserKey)));
+        });
+
+        await test.step('deletes the attachments stored for the finished run', async () => {
+            await expect
+                .poll(async () => (await storedAttachments(page)).filter((record) => record.runId === trainingRunId))
+                .toEqual([]);
         });
 
         await test.step('records the finished run', async () => {

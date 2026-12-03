@@ -16,7 +16,7 @@ import {
     wrongAnswerSubmittedTable
 } from '@crczp/event-query-engine';
 import { PlatformEventType } from '@crczp/training-model';
-import { createQuerySource, DASHBOARD_CONFIG, QuerySource } from '../shared';
+import { createQuerySource, DASHBOARD_CONFIG, formatTraineeDisplayName, QuerySource } from '../shared';
 
 /**
  * The configured event types queried and displayed by the live event feed.
@@ -354,7 +354,7 @@ function enrichWithTraineeNames(
         map((nameById) =>
             rows.map((row): EnrichedFeedRow => {
                 const user = nameById.get(row.user_ref_id);
-                const traineeName = user?.name ?? user?.login ?? String(row.user_ref_id);
+                const traineeName = formatTraineeDisplayName(user) ?? user?.login ?? String(row.user_ref_id);
                 const traineeLogin = user?.login ?? String(row.user_ref_id);
                 const traineePicture = user?.picture ?? '';
                 return { ...row, traineeName, traineeLogin, traineePicture };

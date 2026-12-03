@@ -12,6 +12,9 @@
         "file-saver": "*",
         "zod": "*",
         "@crczp/zod-class": "*",
+        "@sentinel/auth": "*",
+        "date-fns": "*",
+        "dexie": "*",
         "vite": "*",
         "@analogjs/vite-plugin-angular": "*",
         "@nx/vite": "*"

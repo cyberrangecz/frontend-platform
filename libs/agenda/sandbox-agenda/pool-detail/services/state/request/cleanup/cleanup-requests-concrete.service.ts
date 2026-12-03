@@ -12,8 +12,8 @@ import {
     SentinelDialogResultEnum
 } from '@sentinel/components/dialogs';
 import { MatDialog } from '@angular/material/dialog';
-import { ErrorHandlerService, NotificationService, PortalConfig } from '@crczp/utils';
-import { OffsetPaginatedResource } from '@crczp/api-common';
+import { NotificationService, PortalConfig } from '@crczp/utils';
+import { OffsetPaginatedResource, withErrorTitle } from '@crczp/api-common';
 import { summarizeRequestCancellation } from '../../../../model/allocation-cancellation';
 
 /**
@@ -27,7 +27,6 @@ export class CleanupRequestsConcreteService extends RequestsService {
     private cleanupRequestsApi = inject(CleanupRequestsApi);
     private dialog = inject(MatDialog);
     private notificationService = inject(NotificationService);
-    private errorHandler = inject(ErrorHandlerService);
 
     private lastPoolId: number;
 
@@ -48,10 +47,11 @@ export class CleanupRequestsConcreteService extends RequestsService {
     ): Observable<OffsetPaginatedResource<Request>> {
         this.onManualResourceRefresh(pagination, poolId);
         return this.poolApi.getCleanupRequests(poolId, pagination).pipe(
+            withErrorTitle('Fetching cleanup requests'),
             tap(
                 (paginatedRequests) =>
                     this.resourceSubject$.next(paginatedRequests),
-                (err) => this.onGetAllError(err),
+                () => this.onGetAllError(),
             ),
         );
     }
@@ -106,12 +106,12 @@ export class CleanupRequestsConcreteService extends RequestsService {
     protected refreshResource(): Observable<OffsetPaginatedResource<Request>> {
         this.hasErrorSubject$.next(false);
         return this.poolApi
-            .getCleanupRequests(this.lastPoolId, this.lastPagination)
-            .pipe(tap({ error: (err) => this.onGetAllError(err) }));
+            .getCleanupRequests(this.lastPoolId, this.lastPagination, true)
+            .pipe(
+                withErrorTitle('Fetching cleanup requests'),tap({ error: () => this.onGetAllError() }));
     }
 
-    private onGetAllError(err: HttpErrorResponse) {
-        this.errorHandler.emitAPIError(err, 'Fetching cleanup requests');
+    private onGetAllError() {
         this.hasErrorSubject$.next(true);
     }
 
@@ -138,16 +138,12 @@ export class CleanupRequestsConcreteService extends RequestsService {
 
     private callApiToDelete(request: Request): Observable<any> {
         return this.sauApi.deleteCleanupRequest(request.allocationUnitId).pipe(
+            withErrorTitle('Deleting cleanup request'),
             tap(
                 () =>
                     this.notificationService.emit(
                         'success',
                         `Delete cleanup request`,
-                    ),
-                (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Deleting cleanup request',
                     ),
             ),
             switchMap(() =>
@@ -162,6 +158,7 @@ export class CleanupRequestsConcreteService extends RequestsService {
 
     private callApiToCancel(request: Request): Observable<any> {
         return this.cleanupRequestsApi.cancel(request.id).pipe(
+            withErrorTitle(`Cancelling cleanup request ${request.id}`),
             tap({
                 next: ({ stopPending }) => {
                     const summary = summarizeRequestCancellation(
@@ -171,11 +168,6 @@ export class CleanupRequestsConcreteService extends RequestsService {
                     );
                     this.notificationService.emit(summary.type, summary.title);
                 },
-                error: (err) =>
-                    this.errorHandler.emitAPIError(
-                        err,
-                        'Cancelling cleanup request ' + request.id,
-                    ),
             }),
             switchMap(() =>
                 this.getAll(

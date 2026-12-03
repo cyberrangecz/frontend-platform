@@ -321,7 +321,9 @@ test.describe('pool', () => {
         await test.step('keeps a pool locked when the unlock dialog is cancelled', async () => {
             await overview.table.rowAction(row, 'lock_open').click();
             const dialog = new ConfirmationDialog(page, 'Unlock Pool');
-            await expect(dialog.message).toHaveText(`Do you want to unlock pool "${pool.id}"?`);
+            await expect(dialog.message).toHaveText(
+                `Do you want to unlock pool "${pool.id}"? Another training instance can then use this pool. Its used sandboxes are handed out as they were left, with their files and shell history.`,
+            );
             await checkpoint(page, 'unlock dialog open');
             await dialog.cancel();
             await expect(dialog.root).toBeHidden();

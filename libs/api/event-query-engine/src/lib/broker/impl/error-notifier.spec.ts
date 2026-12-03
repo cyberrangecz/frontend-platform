@@ -178,7 +178,7 @@ describe('notifyOutage', () => {
         );
 
         expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledTimes(1);
-        expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledWith('outage');
+        expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledWith('outage', undefined, { background: true });
     });
 
     it('completes without emitting any value and does not rethrow', async () => {
@@ -203,6 +203,6 @@ describe('notifyOutage', () => {
         );
 
         expect(consoleErrorSpy).toHaveBeenCalledWith('string outage');
-        expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledWith('string outage');
+        expect(errorHandler.emitFrontendErrorNotification).toHaveBeenCalledWith('string outage', undefined, { background: true });
     });
 });
