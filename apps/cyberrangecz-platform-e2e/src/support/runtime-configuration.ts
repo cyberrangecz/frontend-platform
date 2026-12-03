@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-/** Sandbox access methods the deployed frontend offers; each is offered unless the runtime configuration turns it off. */
+/** Sandbox access methods the deployed frontend offers; SSH config and Guacamole are offered unless the runtime configuration turns them off, VPN only when it turns VPN on. */
 export interface SandboxAccess {
     sshConfig: boolean;
     vpn: boolean;
@@ -19,8 +19,8 @@ export async function readRuntimeConfiguration(page: Page): Promise<RuntimeConfi
     return (await response.json()) as RuntimeConfiguration;
 }
 
-/** The sandbox access methods the deployed frontend offers, with an omitted method counted as offered. */
+/** The sandbox access methods the deployed frontend offers, with an omitted method taking the frontend's default. */
 export async function readSandboxAccess(page: Page): Promise<SandboxAccess> {
     const { sandboxAccess } = await readRuntimeConfiguration(page);
-    return { sshConfig: true, vpn: true, guacamole: true, ...sandboxAccess };
+    return { sshConfig: true, vpn: false, guacamole: true, ...sandboxAccess };
 }
