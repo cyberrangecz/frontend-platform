@@ -64,11 +64,6 @@ export class RoleMapping extends Z.class({
     trainingTrainee: z.string().nonempty(),
     sandboxDesigner: z.string().nonempty(),
     sandboxOrganizer: z.string().nonempty(),
-    sandboxAdmin: z
-        .string()
-        .nonempty()
-        .default('ROLE_SANDBOX-SERVICE_ADMIN')
-        .describe('Role which allows every action within sandbox service'),
 }) {}
 
 export class PortalConfig extends Z.class({
@@ -191,8 +186,10 @@ export class PortalConfig extends Z.class({
                 .describe('Availability of the SSH configuration download'),
             vpn: z
                 .boolean()
-                .default(true)
-                .describe('Availability of the VPN configuration download'),
+                .default(false)
+                .describe(
+                    'Availability of the VPN configuration download. Defaults to off, since VPN access needs the NetBird setup of the sandbox service.',
+                ),
             guacamole: z
                 .boolean()
                 .default(true)
